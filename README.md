@@ -39,3 +39,16 @@ Suite tags use four numbers (`v2026.12.18.1`); MailCraft app releases use three 
 The release resolver ignores suite installers when selecting a MailCraft update and requires
 DriveCraft 0.22.0 or newer. Automatic scheduling remains off until the first native suite build
 has passed its installation checks.
+
+## Checking a MailCraft download
+
+Download `SHA256SUMS.txt` and `SHA256SUMS.txt.minisig` with the installer. The firm's public
+update key is [keys/mailcraft-update.pub](keys/mailcraft-update.pub), also embedded in the builds.
+With minisign installed, verify the manifest before checking the download's SHA-256:
+
+```sh
+minisign -V -p keys/mailcraft-update.pub -m SHA256SUMS.txt -x SHA256SUMS.txt.minisig
+```
+
+The trusted comment must name the release, for example `MailCraft v0.46.0`. The private
+signing key remains outside the repository.
