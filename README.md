@@ -1,0 +1,24 @@
+# Deskwork Suite
+
+One place for the firm's builds of Deskwork's desktop apps. Download them from
+[Releases](https://github.com/lordforbes/deskwork-suite/releases).
+
+| App | What it is | Release tags |
+|---|---|---|
+| **MailCraft (Deskwork)** | [lordforbes/mailcraft](https://github.com/lordforbes/mailcraft) with "Sign in with Deskwork" built in: one firm sign-in for mail, calendars, contacts and matters. It takes its updates from this repository only. | `v0.46.0`, `v0.47.0` … |
+| **DriveCraft** | [lordforbes/drivecraft](https://github.com/lordforbes/drivecraft), with the Deskwork account for the firm drive. | its own releases |
+
+The builds are not code-signed yet. On first opening, macOS asks to "Open Anyway"
+(System Settings › Privacy & Security), and Windows SmartScreen asks to "Run anyway".
+
+## Making a MailCraft release
+
+Actions › **MailCraft** › Run workflow, with the fork's branch, tag or commit (default `main`).
+It builds macOS (universal) and Windows (x64, ARM64), signs `SHA256SUMS.txt` with the firm's
+update key and publishes `v<version>`. A version can be released once: for a new release, set the
+fork's version first (`cargo xtask version set X.Y.Z`).
+
+Settings are this repository's variables (`MAILCRAFT_DESKWORK_*`, `MAILCRAFT_UPDATE_REPO`,
+`MAILCRAFT_UPDATE_PUBKEY`) and its secret `MAILCRAFT_UPDATE_KEY`, the secret half of the firm's
+minisign key. Lose that key and the copies already installed take no more updates until a new
+build is installed by hand, so keep a copy somewhere safe.

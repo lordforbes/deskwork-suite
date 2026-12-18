@@ -1,0 +1,214 @@
+# The firm's MailCraft: lordforbes/mailcraft (the Deskwork fork) built with the Deskwork sign-in and
+# this repository as its update source, for macOS (universal) and Windows (x64, ARM64), its
+# checksums signed with the firm's update key, and published here as v<version>.
+#
+# Run by hand (Actions > MailCraft > Run workflow). Settings are this repository's variables:
+#   MAILCRAFT_DESKWORK_ISSUER, MAILCRAFT_DESKWORK_CLIENT_ID, MAILCRAFT_DESKWORK_JMAP,
+#   MAILCRAFT_DESKWORK_DAV (the sign-in, built in), MAILCRAFT_UPDATE_REPO (this repository),
+#   MAILCRAFT_UPDATE_PUBKEY (the firm's minisign public key, built in);
+# and its secret MAILCRAFT_UPDATE_KEY (the secret half, which signs SHA256SUMS.txt).
+# Steps follow lordforbes/mailcraft's own release.yml (macos, windows and release jobs).
+name: MailCraft
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "lordforbes/mailcraft branch, tag or commit to build"
+        default: main
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mailcraft-release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # storytold/craft-fonts, pinned as in lordforbes/mailcraft's release.yml.
+  CRAFT_FONTS_REF: 16bbfc3d451fad51971ca3f2a28c1e69e279b67c
+  UNSIGNED_BUILD: "1"
+  MAILCRAFT_UPDATE_CHANNEL: stable
+  MAILCRAFT_DESKWORK_ISSUER: ${{ vars.MAILCRAFT_DESKWORK_ISSUER }}
+  MAILCRAFT_DESKWORK_CLIENT_ID: ${{ vars.MAILCRAFT_DESKWORK_CLIENT_ID }}
+  MAILCRAFT_DESKWORK_JMAP: ${{ vars.MAILCRAFT_DESKWORK_JMAP }}
+  MAILCRAFT_DESKWORK_DAV: ${{ vars.MAILCRAFT_DESKWORK_DAV }}
+  MAILCRAFT_UPDATE_REPO: ${{ vars.MAILCRAFT_UPDATE_REPO }}
+  MAILCRAFT_UPDATE_PUBKEY: ${{ vars.MAILCRAFT_UPDATE_PUBKEY }}
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      sha: ${{ steps.v.outputs.sha }}
+      date: ${{ steps.v.outputs.date }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: lordforbes/mailcraft
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for v in MAILCRAFT_DESKWORK_ISSUER MAILCRAFT_DESKWORK_CLIENT_ID MAILCRAFT_DESKWORK_JMAP MAILCRAFT_DESKWORK_DAV MAILCRAFT_UPDATE_REPO MAILCRAFT_UPDATE_PUBKEY; do
+            [ -n "${!v}" ] || { echo "::error::repository variable $v is not set"; exit 1; }
+          done
+          # The fork must know MAILCRAFT_UPDATE_REPO, or its copies would be offered the original project's updates.
+          grep -q 'MAILCRAFT_UPDATE_REPO' crates/net/src/updates.rs || { echo "::error::this MailCraft can't name its update source: merge deskwork/update-source first"; exit 1; }
+          version=$(awk '/^\[workspace.package\]/ { on = 1 } on && /^version *=/ { gsub(/[" ]/, "", $0); sub(/version=/, ""); print; exit }' Cargo.toml)
+          [ -n "$version" ] || { echo "::error::no version in Cargo.toml"; exit 1; }
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::$tag is already released here: bump the fork's version (cargo xtask version set X.Y.Z) first"; exit 1
+          fi
+          { echo "version=$version"; echo "tag=$tag"; echo "sha=$(git rev-parse HEAD)"; echo "date=$(date -u +%F)"; } >> "$GITHUB_OUTPUT"
+          echo "MailCraft $version from lordforbes/mailcraft@$(git rev-parse --short HEAD)"
+
+  macos:
+    name: macOS universal
+    needs: version
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD_DATE: ${{ needs.version.outputs.date }}
+      BUILD_SHA: ${{ needs.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: lordforbes/mailcraft
+          ref: ${{ needs.version.outputs.sha }}
+          persist-credentials: false
+      - uses: storytold/craft-common-actions/actions/checkout-craft-fonts@main
+        with:
+          ref: ${{ env.CRAFT_FONTS_REF }}
+      - uses: storytold/craft-common-actions/actions/checkout-craft-i18n@main
+      - uses: step-security/dtolnay-rust-toolchain@8dd607977d06adf4ed49b190381e74c17a9dd25f # v1.0.0
+        with:
+          toolchain: stable
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: deskwork-macos-universal
+      - name: Build and package (ad-hoc signed, not notarized)
+        env:
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          CRAFT_FONTS_REQUIRED: "1"
+        run: packaging/macos/package.sh --arch universal
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-macos
+          path: dist/release/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows ${{ matrix.arch }}
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, target: x86_64-pc-windows-msvc }
+          - { arch: arm64, target: aarch64-pc-windows-msvc }
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD_DATE: ${{ needs.version.outputs.date }}
+      BUILD_SHA: ${{ needs.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: lordforbes/mailcraft
+          ref: ${{ needs.version.outputs.sha }}
+          persist-credentials: false
+      - uses: storytold/craft-common-actions/actions/checkout-craft-fonts@main
+        with:
+          ref: ${{ env.CRAFT_FONTS_REF }}
+      - uses: storytold/craft-common-actions/actions/checkout-craft-i18n@main
+      - uses: step-security/dtolnay-rust-toolchain@8dd607977d06adf4ed49b190381e74c17a9dd25f # v1.0.0
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: deskwork-windows-${{ matrix.arch }}
+      - name: Install WiX
+        uses: storytold/craft-common-actions/actions/install-wix@main
+        with:
+          wix-version: "5.0.2"
+      - name: Build and package (unsigned)
+        shell: pwsh
+        env:
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          CRAFT_FONTS_REQUIRED: "1"
+        run: ./packaging/windows/package.ps1 -Arch ${{ matrix.arch }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows-${{ matrix.arch }}
+          path: dist/release/*
+          if-no-files-found: error
+
+  release:
+    name: Publish
+    needs: [version, macos, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: artifacts
+          merge-multiple: true
+      - name: Checksums
+        working-directory: artifacts
+        run: sha256sum -- * | tee SHA256SUMS.txt
+      # Signed as MailCraft's own releases are (its docs/updates.md, "Signed updates"), with the
+      # firm's key, and checked against the public key the builds carry before anything is published.
+      - name: Sign the checksums
+        working-directory: artifacts
+        env:
+          UPDATE_KEY: ${{ secrets.MAILCRAFT_UPDATE_KEY }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          [ -n "$UPDATE_KEY" ] || { echo "::error::MAILCRAFT_UPDATE_KEY is not set: the builds wouldn't install this release"; exit 1; }
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends minisign >/dev/null
+          key="$RUNNER_TEMP/update.key"
+          (umask 077 && printf '%s\n' "$UPDATE_KEY" >"$key")
+          minisign -S -s "$key" -m SHA256SUMS.txt -x SHA256SUMS.txt.minisig -t "MailCraft $TAG" </dev/null
+          rm -f "$key"
+          out=$(minisign -V -P "$MAILCRAFT_UPDATE_PUBKEY" -m SHA256SUMS.txt -x SHA256SUMS.txt.minisig 2>&1)
+          printf '%s\n' "$out" | grep -qxF "Trusted comment: MailCraft $TAG" \
+            || { echo "::error::the signature doesn't check out against MAILCRAFT_UPDATE_PUBKEY"; exit 1; }
+      - name: Publish
+        working-directory: artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+          SHA: ${{ needs.version.outputs.sha }}
+        run: |
+          cat > notes.md <<EOF
+          MailCraft $VERSION for Deskwork: lordforbes/mailcraft at \`${SHA:0:7}\`, with "Sign in with Deskwork" built in. It takes its updates from this repository only.
+
+          | System | File |
+          |---|---|
+          | macOS (Apple silicon and Intel) | \`.dmg\` |
+          | Windows x64 / ARM64 | \`.msi\` installer, or the \`-portable.zip\` |
+
+          Not code-signed: macOS asks once to "Open Anyway" (System Settings > Privacy & Security), Windows SmartScreen asks once to "Run anyway". Check a download against \`SHA256SUMS.txt\` (signed: \`SHA256SUMS.txt.minisig\`).
+          EOF
+          gh release create "$TAG" --title "MailCraft $VERSION (Deskwork)" --notes-file notes.md -- $(ls | grep -v '^notes.md$')
