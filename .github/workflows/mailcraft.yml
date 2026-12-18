@@ -187,7 +187,10 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends minisign >/dev/null
           key="$RUNNER_TEMP/update.key"
           (umask 077 && printf '%s\n' "$UPDATE_KEY" >"$key")
-          minisign -S -s "$key" -m SHA256SUMS.txt -x SHA256SUMS.txt.minisig -t "MailCraft $TAG" </dev/null
+          # The existing rsign key is encrypted with an empty passphrase. Feed it explicitly
+          # so minisign can unlock it without an interactive terminal.
+          trap 'rm -f "$key"' EXIT
+          printf '\n' | minisign -S -s "$key" -m SHA256SUMS.txt -x SHA256SUMS.txt.minisig -t "MailCraft $TAG"
           rm -f "$key"
           out=$(minisign -V -P "$MAILCRAFT_UPDATE_PUBKEY" -m SHA256SUMS.txt -x SHA256SUMS.txt.minisig 2>&1)
           printf '%s\n' "$out" | grep -qxF "Trusted comment: MailCraft $TAG" \
