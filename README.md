@@ -7,6 +7,10 @@ One place for the firm's builds of Deskwork's desktop apps. Download them from
 |---|---|---|
 | **MailCraft (Deskwork)** | [lordforbes/mailcraft](https://github.com/lordforbes/mailcraft) with "Sign in with Deskwork" built in: one firm sign-in for mail, calendars, contacts and matters. It takes its updates from this repository only. | `v0.46.0`, `v0.47.0` … |
 | **DriveCraft** | [lordforbes/drivecraft](https://github.com/lordforbes/drivecraft), with the Deskwork account for the firm drive. | its own releases |
+| **DeckCraft** | Presentations from storytold/deckcraft. | upstream releases |
+| **GridCraft** | Spreadsheets from storytold/gridcraft. | upstream releases |
+| **PdfCraft** | PDF reader and editor from storytold/pdfcraft. | upstream releases |
+| **NoteCraft** | Notebooks from AlienTechSoftware/notecraft. | upstream releases |
 
 The builds are not code-signed yet. On first opening, macOS asks to "Open Anyway"
 (System Settings › Privacy & Security), and Windows SmartScreen asks to "Run anyway".
@@ -22,3 +26,16 @@ Settings are this repository's variables (`MAILCRAFT_DESKWORK_*`, `MAILCRAFT_UPD
 `MAILCRAFT_UPDATE_PUBKEY`) and its secret `MAILCRAFT_UPDATE_KEY`, the secret half of the firm's
 minisign key. Lose that key and the copies already installed take no more updates until a new
 build is installed by hand, so keep a copy somewhere safe.
+
+## Making the suite installer
+
+After MailCraft and DriveCraft have stable Deskwork releases, run Actions › **Deskwork installer**
+on `main`. It resolves all six apps, builds Apple silicon and Intel macOS packages and a Windows
+installer, and checks installation before publishing. Select **Customise** on macOS or choose
+components on Windows to install a subset. Windows downloads only the selected apps and checks
+their SHA-256 hashes.
+
+Suite tags use four numbers (`v2026.12.18.1`); MailCraft app releases use three (`v0.46.0`).
+The release resolver ignores suite installers when selecting a MailCraft update and requires
+DriveCraft 0.22.0 or newer. Automatic scheduling remains off until the first native suite build
+has passed its installation checks.
