@@ -118,9 +118,7 @@ cat > "$work/resources/welcome.html" <<EOF
 <p>This package installs these open source apps in your Applications folder:</p>
 <table cellpadding="4">$welcome_rows</table>
 <p>To install only some of them, select <b>Customise</b> on the Installation Type page.</p>
-<p>Each app is the official release of its project, except DriveCraft, which
-comes from lordforbes/drivecraft (with Synology and QNAP NAS support).
-An app that is already installed is replaced by this version.</p>
+<p>MailCraft includes Deskwork sign-in and gets updates from lordforbes/deskwork-suite. DriveCraft comes from lordforbes/drivecraft and includes the Deskwork account. An app that is already installed is replaced by this version.</p>
 </body></html>
 EOF
 

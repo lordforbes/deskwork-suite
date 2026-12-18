@@ -106,7 +106,7 @@ SolidCompression=yes
 SetupLogging=yes
 
 [Messages]
-WelcomeLabel2=This installs the open source Craft apps that you select:%n%n{rows}%n%nThe installer downloads each app from its GitHub release, and checks it before it installs it. Each app is the official release of its project, except DriveCraft, which comes from lordforbes/drivecraft (with Synology and QNAP NAS support). An app that is already installed is updated.
+WelcomeLabel2=Choose which apps to install:%n%n{rows}%n%nDownloads are checked against SHA-256 hashes. MailCraft includes Deskwork sign-in and gets updates from lordforbes/deskwork-suite. DriveCraft comes from lordforbes/drivecraft and includes the Deskwork account. An app that is already installed is updated.
 
 [Types]
 Name: "full"; Description: "All apps"
