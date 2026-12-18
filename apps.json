@@ -1,0 +1,90 @@
+{
+  "_comment": "The apps of the Deskwork Suite installer. Each entry names the GitHub repository whose latest release is used, and a regular expression for each download. macOS: 'universal', or 'arm64' and 'x64'. Windows: 'x64' and, if the project builds it, 'arm64' (else Windows on Arm uses x64).",
+  "apps": [
+    {
+      "id": "mailcraft",
+      "name": "MailCraft",
+      "description": "Email (IMAP, JMAP, Gmail, Microsoft 365)",
+      "repo": "lordforbes/deskwork-suite",
+      "app_bundle": "MailCraft.app",
+      "macos": {
+        "universal": "^mailcraft-[0-9.]+-macos-universal\\.dmg$"
+      },
+      "windows": {
+        "x64": "^mailcraft-[0-9.]+-windows-x64\\.msi$",
+        "arm64": "^mailcraft-[0-9.]+-windows-arm64\\.msi$"
+      }
+    },
+    {
+      "id": "deckcraft",
+      "name": "DeckCraft",
+      "description": "Presentations and slide shows",
+      "repo": "storytold/deckcraft",
+      "app_bundle": "DeckCraft.app",
+      "macos": {
+        "universal": "^deckcraft-[0-9.]+-macos-universal\\.dmg$"
+      },
+      "windows": {
+        "x64": "^deckcraft-[0-9.]+-windows-x64\\.msi$",
+        "arm64": "^deckcraft-[0-9.]+-windows-arm64\\.msi$"
+      }
+    },
+    {
+      "id": "gridcraft",
+      "name": "GridCraft",
+      "description": "Spreadsheets",
+      "repo": "storytold/gridcraft",
+      "app_bundle": "GridCraft.app",
+      "macos": {
+        "universal": "^gridcraft-[0-9.]+-macos-universal\\.dmg$"
+      },
+      "windows": {
+        "x64": "^gridcraft-[0-9.]+-windows-x64\\.msi$",
+        "arm64": "^gridcraft-[0-9.]+-windows-arm64\\.msi$"
+      }
+    },
+    {
+      "id": "pdfcraft",
+      "name": "PdfCraft",
+      "description": "PDF reader and editor",
+      "repo": "storytold/pdfcraft",
+      "app_bundle": "PdfCraft.app",
+      "macos": {
+        "universal": "^pdfcraft-[0-9.]+-macos-universal\\.dmg$"
+      },
+      "windows": {
+        "x64": "^pdfcraft-[0-9.]+-windows-x64\\.msi$",
+        "arm64": "^pdfcraft-[0-9.]+-windows-arm64\\.msi$"
+      }
+    },
+    {
+      "id": "notecraft",
+      "name": "NoteCraft",
+      "description": "Notebooks (OneNote files)",
+      "repo": "AlienTechSoftware/notecraft",
+      "app_bundle": "NoteCraft.app",
+      "macos": {
+        "arm64": "^NoteCraft-[0-9.]+-macos-aarch64\\.dmg$",
+        "x64": "^NoteCraft-[0-9.]+-macos-x86_64\\.dmg$"
+      },
+      "windows": {
+        "x64": "^notecraft-[0-9.]+-windows-x64\\.msi$"
+      }
+    },
+    {
+      "id": "drivecraft",
+      "name": "DriveCraft",
+      "description": "Cloud and NAS sync (with Synology and QNAP support)",
+      "repo": "lordforbes/drivecraft",
+      "app_bundle": "DriveCraft.app",
+      "macos": {
+        "arm64": "^DriveCraft-[0-9.]+-macos-arm64\\.zip$",
+        "x64": "^DriveCraft-[0-9.]+-macos-x64\\.zip$"
+      },
+      "windows": {
+        "x64": "^DriveCraft-[0-9.]+-windows-x64-setup\\.exe$",
+        "arm64": "^DriveCraft-[0-9.]+-windows-arm64-setup\\.exe$"
+      }
+    }
+  ]
+}
