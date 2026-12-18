@@ -1,0 +1,156 @@
+# Builds the Deskwork Suite installers from the latest release of each app,
+# tests the Windows installer on a clean Windows machine, and publishes a
+# release when an app has a new version.
+#
+name: Deskwork installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Publish a release even if no app has a new version
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deskwork-installer
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Find the latest apps
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      changed: ${{ steps.changed.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase 1 - resolve the releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/test_resolve.py
+          python3 scripts/1-resolve.py
+      - id: version
+        name: Suite version
+        run: echo "version=$(date -u +%Y.%m.%d).${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+      - id: changed
+        name: Did an app change since the last release?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apps=$(python3 -c "import json; print(' '.join(f\"{a['id']}={a['version']}\" for a in json.load(open('build/resolved.json'))['apps']))")
+          echo "apps: $apps"
+          last=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]{4}[.][0-9]{2}[.][0-9]{2}[.][0-9]+$"))) | .body'  | sed -n 's/^<!-- apps: \(.*\) -->$/\1/p' | sed -n '1p')
+          echo "last release: ${last:-none}"
+          if [ "$apps" != "$last" ] || [ "${{ inputs.force }}" = "true" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resolved
+          path: build/resolved.json
+
+  macos:
+    name: macOS package (${{ matrix.arch }})
+    needs: resolve
+    runs-on: macos-15
+    strategy:
+      matrix:
+        arch: [arm64, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: resolved
+          path: build
+      - name: Phase 2 - build the package
+        env:
+          SUITE_VERSION: ${{ needs.resolve.outputs.version }}
+        run: bash scripts/2-build-macos.sh ${{ matrix.arch }}
+      - name: Check the package
+        run: |
+          pkg=$(ls build/DeskworkSuite-*-macos-${{ matrix.arch }}.pkg)
+          installer -pkginfo -pkg "$pkg"
+      # A real install of the Apple silicon package on the arm64 runner.
+      - name: Test install (arm64)
+        if: matrix.arch == 'arm64'
+        run: |
+          pkg=$(ls build/DeskworkSuite-*-macos-arm64.pkg)
+          sudo installer -pkg "$pkg" -target /
+          for app in MailCraft DeckCraft GridCraft PdfCraft NoteCraft DriveCraft; do
+            test -d "/Applications/$app.app" || { echo "::error::$app.app is missing"; exit 1; }
+            v=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "/Applications/$app.app/Contents/Info.plist")
+            echo "OK  $app $v"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: build/DeskworkSuite-*.pkg
+
+  windows:
+    name: Windows installer
+    needs: resolve
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: resolved
+          path: build
+      - name: Phase 3 - generate the Inno Setup script
+        env:
+          SUITE_VERSION: ${{ needs.resolve.outputs.version }}
+        run: python scripts/3-gen-windows.py
+      - name: Phase 4 - compile the installer
+        run: powershell -File scripts/4-build-windows.ps1
+      - name: Phase 5 - install every app and check
+        run: powershell -File scripts/5-test-windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows
+          path: |
+            build/DeskworkSuite-*-windows-setup.exe
+            build/windows-install-test.log
+
+  release:
+    name: Release
+    needs: [resolve, macos, windows]
+    if: needs.resolve.outputs.changed == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          rm -f dist/windows-install-test.log
+          python3 - > notes.md <<'EOF'
+          import json
+          apps = json.load(open("dist/resolved.json"))["apps"]
+          print("Installs the Craft apps that you select, on macOS and Windows.\n")
+          print("| App | Version | From |")
+          print("|---|---|---|")
+          for a in apps:
+              print(f"| {a['name']} | [{a['version']}]({a['release_url']}) | {a['repo']} |")
+          print("""
+          **Windows:** `DeskworkSuite-<version>-windows-setup.exe` (x64 and Arm). It downloads the apps that you select from their releases, and checks the SHA-256 of each file. Windows may show "Windows protected your PC": select **More info**, then **Run anyway**.
+
+          **macOS:** `DeskworkSuite-<version>-macos-arm64.pkg` for Apple silicon, `macos-x64` for Intel. Select **Customise** to choose the apps. The package has no Developer ID: if macOS blocks it, go to **System Settings > Privacy & Security** and select **Open Anyway**.
+          """.replace("\n          ", "\n"))
+          print("<!-- apps: " + " ".join(f"{a['id']}={a['version']}" for a in apps) + " -->")
+          EOF
+          rm -f dist/resolved.json
+          gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "Deskwork Suite $VERSION" --notes-file notes.md
