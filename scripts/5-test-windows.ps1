@@ -2,7 +2,8 @@
 # installer, with a test deskwork-site.zip (made-up values, never the firm's),
 # and check the result: each app in Settings > Apps, ZeroTier joined to the
 # test network, RustDesk pointing at the test server, the Wazuh agent pointing
-# at the test manager, the test certificate trusted, the Casvisor shortcut.
+# at the test manager, the test certificate trusted, Element set to the test
+# chat server, the Casvisor shortcut.
 # The MeshCentral agent comes from the firm's own server, so it is not tested
 # here (its absence must be reported as "skipped", which is checked).
 #
@@ -39,10 +40,14 @@ config=$rdConfig
 x64=not-in-the-test-site.exe
 [wazuh]
 manager=127.0.0.2
+[element]
+config=element-config.json
 [casvisor]
 url=https://casvisor.example.test
 name=Casvisor test
 "@ | Set-Content -Encoding ASCII (Join-Path $siteDir 'site.ini')
+'{"default_server_config":{"m.homeserver":{"base_url":"https://matrix.example.test","server_name":"example.test"}},"disable_custom_urls":true}' |
+  Set-Content -Encoding ASCII (Join-Path $siteDir 'element-config.json')
 $zip = Join-Path $build 'deskwork-site.zip'
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path (Join-Path $siteDir '*') -DestinationPath $zip
@@ -65,7 +70,7 @@ $keys = @(
   'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
   'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*')
 $installed = Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object DisplayName
-foreach ($name in @($apps | ForEach-Object { $_.name }) + @('ZeroTier One', 'RustDesk', 'Wazuh Agent')) {
+foreach ($name in @($apps | ForEach-Object { $_.name }) + @('ZeroTier One', 'RustDesk', 'Wazuh Agent', 'Element')) {
   $hit = $installed | Where-Object { $_.DisplayName -like "*$name*" } | Select-Object -First 1
   if ($hit) { Write-Host ("OK  {0,-14} {1}" -f $name, $hit.DisplayVersion) }
   else { $problems += "not in Settings > Apps: $name" }
@@ -100,6 +105,14 @@ else { $problems += 'test certificate not in Local Machine > Trusted Root' }
 $url = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'Casvisor test.url'
 if ((Test-Path $url) -and (Select-String -Path $url -Pattern 'URL=https://casvisor.example.test' -Quiet)) { Write-Host 'OK  Casvisor shortcut' }
 else { $problems += "no Casvisor shortcut at $url" }
+
+# --- Element: registered for each person at sign-in, and set up now for this one.
+$as = 'HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\Deskwork-Element'
+if ((Test-Path $as) -and ((Get-ItemProperty $as).StubPath -match 'element-user\.cmd')) { Write-Host 'OK  Element registered for each person (Active Setup)' }
+else { $problems += 'Element: no Active Setup entry' }
+$ec = Join-Path $env:APPDATA 'Element\config.json'
+if ((Test-Path $ec) -and (Select-String -Path $ec -Pattern 'matrix\.example\.test' -Quiet)) { Write-Host 'OK  Element config names the test chat server' }
+else { $problems += "Element: no config.json with the test server at $ec" }
 
 # --- The missing MeshCentral agent is reported, not silently ignored.
 if (Select-String -Path $log -Pattern 'not-in-the-test-site.exe is not in deskwork-site.zip' -Quiet) { Write-Host 'OK  missing MeshCentral agent reported' }

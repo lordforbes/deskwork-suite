@@ -48,10 +48,11 @@ rights, because they are Windows services.
 
 | Tool | What the installer does |
 |---|---|
-| **ZeroTier One** | Installs it and joins the firm's network. Approve the new PC on the network afterwards. |
+| **ZeroTier One** | Installs it and joins the firm's network, taking the network's DNS for the firm's own domain. Approve the new PC on the network afterwards. |
 | **RustDesk** | Installs it and sets the firm's RustDesk server and key. |
-| **MeshCentral agent** | Installs the agent for the firm's device group (the agent file comes in `deskwork-site.zip`). |
+| **MeshCentral agent** | Installs the agent for the firm's device group (the agent file comes in `deskwork-site.zip`). An agent already on the PC, from any group, is removed first. |
 | **Wazuh agent** | Installs the agent, reporting to the firm's Wazuh manager. |
+| **Element** | Team chat and video calls (Element Call is built in), set to the firm's chat server. Element installs for each person: it is set up for the person installing now, and for everyone else at their next sign-in. Also in the "Office apps only" type. |
 | **Casvisor** | Has no client (it runs in the browser): a desktop shortcut to the firm's Casvisor. |
 | **Firm certificates** | Trusts the firm's own certificate authorities. |
 

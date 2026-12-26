@@ -101,7 +101,7 @@
       }
     }
   ],
-  "_comment_tools": "Windows only: the remote-access and management clients. 'repo' entries take the latest GitHub release (as the apps); 'fixed' entries pin a URL and its SHA-256 (ZeroTier and Wazuh do not publish on GitHub; the Wazuh agent must match the manager's version). Each needs deskwork-site.zip (made privately by the firm, never in this repository) to be set up, and is skipped without it, except Casvisor, which has no client: it is a desktop shortcut to the site's address.",
+  "_comment_tools": "Windows only: the remote-access and management clients. 'repo' entries take the latest GitHub release (as the apps); 'fixed' entries pin a URL and its SHA-256 (ZeroTier, Wazuh and Element do not publish their Windows installers on GitHub; the Wazuh agent must match the manager's version). 'office': true puts a tool in the Office apps type too. Each needs deskwork-site.zip (made privately by the firm, never in this repository) to be set up, and is skipped without it, except Casvisor, which has no client: it is a desktop shortcut to the site's address.",
   "tools": [
     {
       "id": "zerotier",
@@ -144,6 +144,27 @@
           "file": "wazuh-agent-4.14.11-1.msi",
           "size": 6111232,
           "sha256": "6927d6579a87c8ad2de09dec99bfbfb233271260bc670fba6199555313ebbb4b"
+        }
+      }
+    },
+    {
+      "id": "element",
+      "name": "Element",
+      "description": "Team chat and video calls (Element Call), set to the firm's chat server",
+      "version": "1.12.38",
+      "office": true,
+      "fixed": {
+        "x64": {
+          "url": "https://packages.element.io/desktop/install/win32/x64/Element%20Setup%201.12.38.exe",
+          "file": "Element Setup 1.12.38.exe",
+          "size": 211650736,
+          "sha256": "3d27cc39e88bec98048367401b92d344e33450d8dc19fd99af63c8ecce913725"
+        },
+        "arm64": {
+          "url": "https://packages.element.io/desktop/install/win32/arm64/Element%20Setup%201.12.38.exe",
+          "file": "Element Setup 1.12.38.exe",
+          "size": 208596144,
+          "sha256": "8f8b94e47d9b539828ad90b8bdece5c7a8f278bc7669040cd2aaa605d66afcfd"
         }
       }
     },
