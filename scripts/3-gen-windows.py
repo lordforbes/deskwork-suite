@@ -33,6 +33,7 @@ site.ini (every section optional):
     [element]     config=<Element's config.json (the firm's Element web config)>
     [mailcraft]   profile=<MailCraft's organisation profile, policies.json; %LOGO%
                   becomes the logo's path>  logo=<the firm's logo, optional>
+    [wallpaper]   file=<the firm's wallpaper, a JPEG: each person's starting desktop>
 
 The installer itself installs nothing else and has no uninstaller: each app
 and tool has its own entry in Settings > Apps.
@@ -571,6 +572,56 @@ begin
   Log('MailCraft profile: ' + Dir + '\\policies.json');
 end;
 
+{{ The firm's wallpaper, from [wallpaper] file= in site.ini: each person's starting desktop, set
+  once at their first sign-in after the install (Active Setup, as Element) and at once for the
+  person installing. They may change it; a later install does not set it again. }}
+procedure SetUpWallpaper;
+var
+  Dir, Pic, Ps, Key, Args: String;
+  Code: Integer;
+begin
+  if SiteValue('wallpaper', 'file') = '' then
+  begin
+    Log('Wallpaper: skipped (not in the firm settings)');
+    exit;
+  end;
+  Dir := ExpandConstant('{{commonpf64}}\\Deskwork\\Wallpaper\\');
+  Pic := Dir + 'wallpaper.jpg';
+  Ps := Dir + 'set-wallpaper.ps1';
+  if not ForceDirectories(Dir) or not FileCopy(Site + '\\' + SiteValue('wallpaper', 'file'), Pic, False) then
+  begin
+    Failed := Failed + #13#10 + 'Wallpaper: ' + SiteValue('wallpaper', 'file') + ' is not in deskwork-site.zip, or could not go to ' + Dir;
+    exit;
+  end;
+  if not SaveStringToFile(Ps,
+    '# Deskwork Suite: the firm''s wallpaper for this person (fill the screen).' + #13#10 +
+    '$k = ''HKCU:\\Control Panel\\Desktop''' + #13#10 +
+    'Set-ItemProperty $k -Name Wallpaper -Value ''' + Pic + '''' + #13#10 +
+    'Set-ItemProperty $k -Name WallpaperStyle -Value 10' + #13#10 +
+    'Set-ItemProperty $k -Name TileWallpaper -Value 0' + #13#10 +
+    'Add-Type -TypeDefinition ''using System.Runtime.InteropServices; public class DeskworkWallpaper {{ [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int SystemParametersInfo(int a, int b, string c, int d); }}''' + #13#10 +
+    '[DeskworkWallpaper]::SystemParametersInfo(20, 0, ''' + Pic + ''', 3) | Out-Null' + #13#10, False) then
+  begin
+    Failed := Failed + #13#10 + 'Wallpaper: could not write ' + Ps;
+    exit;
+  end;
+  Args := '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + Ps + '"';
+  Key := 'SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\Deskwork-Wallpaper';
+  if not (RegWriteStringValue(HKLM64, Key, '', 'Deskwork wallpaper')
+    and RegWriteStringValue(HKLM64, Key, 'StubPath', ExpandConstant('{{sys}}\\WindowsPowerShell\\v1.0\\powershell.exe') + ' ' + Args)
+    and RegWriteStringValue(HKLM64, Key, 'Version', '1')
+    and RegWriteDWordValue(HKLM64, Key, 'IsInstalled', 1)) then
+    Failed := Failed + #13#10 + 'Wallpaper: could not register it for each person (Active Setup)'
+  else
+    Log('Wallpaper: set up for each person at sign-in (Active Setup ' + Key + ')');
+  if CompareText(GetUserNameString, 'SYSTEM') = 0 then
+    exit;
+  if ExecAsOriginalUser(ExpandConstant('{{sys}}\\WindowsPowerShell\\v1.0\\powershell.exe'), Args, '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    Check('Wallpaper: for ' + GetUserNameString, Code)
+  else
+    Failed := Failed + #13#10 + 'Wallpaper: could not set it for ' + GetUserNameString;
+end;
+
 procedure SetUpCasvisor;
 var
   Name, Path: String;
@@ -680,6 +731,7 @@ begin
 {chr(10).join(after)}
   if WizardIsComponentSelected('mailcraft') then
     SetUpMailCraftProfile;
+  SetUpWallpaper;
   WizardForm.ProgressGauge.Style := npbstNormal;
   Msg := '';
   if Failed <> '' then

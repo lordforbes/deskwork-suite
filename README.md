@@ -56,6 +56,7 @@ rights, because they are Windows services.
 | **Casvisor** | Has no client (it runs in the browser): a desktop shortcut to the firm's Casvisor. |
 | **Firm certificates** | Trusts the firm's own certificate authorities. |
 | **MailCraft's firm profile** | When MailCraft is chosen and the firm's settings have one: the firm's name, logo and colour for MailCraft (its organisation profile, `%ProgramData%\MailCraft\policies.json`, which only administrators may change). Each person may still pick another colour. |
+| **Firm wallpaper** | When the firm's settings have one: each person's starting desktop, set at their first sign-in after the install (and at once for whoever installs). They may change it; a later install does not set it again. |
 
 The firm's settings are **not in this repository**. They come in `deskwork-site.zip`, which the firm
 makes privately: put it in the same folder as `DeskworkSuite-<version>-windows-setup.exe` (or pass
