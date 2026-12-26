@@ -31,6 +31,8 @@ site.ini (every section optional):
     [wazuh]       manager=<address>  group=<agent group, optional>
     [casvisor]    url=<https://...>  name=<shortcut name, optional>
     [element]     config=<Element's config.json (the firm's Element web config)>
+    [mailcraft]   profile=<MailCraft's organisation profile, policies.json; %LOGO%
+                  becomes the logo's path>  logo=<the firm's logo, optional>
 
 The installer itself installs nothing else and has no uninstaller: each app
 and tool has its own entry in Settings > Apps.
@@ -511,6 +513,59 @@ begin
   end;
 end;
 
+{{ MailCraft's organisation profile: the firm's name, logo and colour, from [mailcraft]
+  profile= (and logo=) in site.ini. MailCraft reads %ProgramData%\\MailCraft\\policies.json only
+  when Administrators, SYSTEM or TrustedInstaller alone may change it and its folder, so the
+  folder's access list is set to those (Users may read) and its owner to Administrators. %LOGO%
+  in the profile becomes the logo's path there, with the backslashes JSON needs. }}
+procedure SetUpMailCraftProfile;
+var
+  Dir, Logo, Path, Icacls: String;
+  Json: AnsiString;
+  P: Integer;
+begin
+  if SiteValue('mailcraft', 'profile') = '' then
+  begin
+    Log('MailCraft profile: skipped (not in the firm settings)');
+    exit;
+  end;
+  WizardForm.StatusLabel.Caption := 'Setting up MailCraft for the firm...';
+  if not LoadStringFromFile(Site + '\\' + SiteValue('mailcraft', 'profile'), Json) then
+  begin
+    Failed := Failed + #13#10 + 'MailCraft profile: ' + SiteValue('mailcraft', 'profile') + ' is not in deskwork-site.zip';
+    exit;
+  end;
+  Dir := ExpandConstant('{{commonappdata}}\\MailCraft');
+  if not ForceDirectories(Dir) then
+  begin
+    Failed := Failed + #13#10 + 'MailCraft profile: could not make ' + Dir;
+    exit;
+  end;
+  Logo := SiteValue('mailcraft', 'logo');
+  if Logo <> '' then
+  begin
+    if not FileCopy(Site + '\\' + Logo, Dir + '\\firm-logo.png', False) then
+      Failed := Failed + #13#10 + 'MailCraft profile: ' + Logo + ' is not in deskwork-site.zip'
+    else
+    begin
+      Path := Dir + '\\firm-logo.png';
+      StringChangeEx(Path, '\\', '\\\\', True);
+      P := Pos('%LOGO%', Json);
+      if P > 0 then
+        Json := Copy(Json, 1, P - 1) + AnsiString(Path) + Copy(Json, P + 6, Length(Json));
+    end;
+  end;
+  if not SaveStringToFile(Dir + '\\policies.json', Json, False) then
+  begin
+    Failed := Failed + #13#10 + 'MailCraft profile: could not write ' + Dir + '\\policies.json';
+    exit;
+  end;
+  Icacls := ExpandConstant('{{sys}}\\icacls.exe');
+  Check('MailCraft profile: access list', Run(Icacls, '"' + Dir + '" /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX /T /C /Q'));
+  Check('MailCraft profile: owner', Run(Icacls, '"' + Dir + '" /setowner *S-1-5-32-544 /T /C /Q'));
+  Log('MailCraft profile: ' + Dir + '\\policies.json');
+end;
+
 procedure SetUpCasvisor;
 var
   Name, Path: String;
@@ -618,6 +673,8 @@ begin
 {chr(10).join(first)}
 {chr(10).join(installs)}
 {chr(10).join(after)}
+  if WizardIsComponentSelected('mailcraft') then
+    SetUpMailCraftProfile;
   WizardForm.ProgressGauge.Style := npbstNormal;
   Msg := '';
   if Failed <> '' then

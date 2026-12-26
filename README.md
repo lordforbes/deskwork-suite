@@ -55,6 +55,7 @@ rights, because they are Windows services.
 | **Element** | Team chat and video calls (Element Call is built in), set to the firm's chat server. Element installs for each person: it is set up for the person installing now, and for everyone else at their next sign-in. Also in the "Office apps only" type. |
 | **Casvisor** | Has no client (it runs in the browser): a desktop shortcut to the firm's Casvisor. |
 | **Firm certificates** | Trusts the firm's own certificate authorities. |
+| **MailCraft's firm profile** | When MailCraft is chosen and the firm's settings have one: the firm's name, logo and colour for MailCraft (its organisation profile, `%ProgramData%\MailCraft\policies.json`, which only administrators may change). Each person may still pick another colour. |
 
 The firm's settings are **not in this repository**. They come in `deskwork-site.zip`, which the firm
 makes privately: put it in the same folder as `DeskworkSuite-<version>-windows-setup.exe` (or pass
