@@ -469,9 +469,10 @@ begin
     Failed := Failed + #13#10 + 'MeshCentral agent: could not copy its settings (.msh)';
     exit;
   end;
-  Run(ExpandConstant('{{sys}}\\sc.exe'), 'stop "Mesh Agent"');
-  Sleep(3000);
-  Check('MeshCentral agent: company settings', Run(ExpandConstant('{{sys}}\\sc.exe'), 'start "Mesh Agent"'));
+  {{ net.exe waits for the service to stop and start (sc.exe does not: a start sent while
+    it was still stopping failed with 1056 and left the agent stopped). }}
+  Run(ExpandConstant('{{sys}}\\net.exe'), 'stop "Mesh Agent"');
+  Check('MeshCentral agent: company settings', Run(ExpandConstant('{{sys}}\\net.exe'), 'start "Mesh Agent"'));
 end;
 
 procedure SetUpCerts;
