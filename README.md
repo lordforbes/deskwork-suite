@@ -11,6 +11,7 @@ One place for the firm's builds of Deskwork's desktop apps. Download them from
 | **GridCraft** | Spreadsheets from storytold/gridcraft. | upstream releases |
 | **PdfCraft** | PDF reader and editor from storytold/pdfcraft. | upstream releases |
 | **NoteCraft** | Notebooks from AlienTechSoftware/notecraft. | upstream releases |
+| **WordCraft** | Word processing (.docx) from storytold/wordcraft. | upstream releases |
 
 The builds are not code-signed yet. On first opening, macOS asks to "Open Anyway"
 (System Settings › Privacy & Security), and Windows SmartScreen asks to "Run anyway".
@@ -30,7 +31,7 @@ build is installed by hand, so keep a copy somewhere safe.
 ## Making the suite installer
 
 After MailCraft and DriveCraft have stable Deskwork releases, run Actions › **Deskwork installer**
-on `main`. It resolves all six apps, builds Apple silicon and Intel macOS packages and a Windows
+on `main`. It resolves all seven apps and the Windows remote-access tools, builds Apple silicon and Intel macOS packages and a Windows
 installer, and checks installation before publishing. Select **Customise** on macOS or choose
 components on Windows to install a subset. Windows downloads only the selected apps and checks
 their SHA-256 hashes.
@@ -39,6 +40,31 @@ Suite tags use four numbers (`v2026.12.18.1`); MailCraft app releases use three 
 The release resolver ignores suite installers when selecting a MailCraft update and requires
 DriveCraft 0.22.0 or newer. Automatic scheduling remains off until the first native suite build
 has passed its installation checks.
+
+## Windows: remote access and management
+
+On Windows the suite installer also sets up the firm's remote-access tools. It needs administrator
+rights, because they are Windows services.
+
+| Tool | What the installer does |
+|---|---|
+| **ZeroTier One** | Installs it and joins the firm's network. Approve the new PC on the network afterwards. |
+| **RustDesk** | Installs it and sets the firm's RustDesk server and key. |
+| **MeshCentral agent** | Installs the agent for the firm's device group (the agent file comes in `deskwork-site.zip`). |
+| **Wazuh agent** | Installs the agent, reporting to the firm's Wazuh manager. |
+| **Casvisor** | Has no client (it runs in the browser): a desktop shortcut to the firm's Casvisor. |
+| **Firm certificates** | Trusts the firm's own certificate authorities. |
+
+The firm's settings are **not in this repository**. They come in `deskwork-site.zip`, which the firm
+makes privately: put it in the same folder as `DeskworkSuite-<version>-windows-setup.exe` (or pass
+`/SITE=<zip or folder>`). Without it, the installer unticks these tools and installs only the office
+apps. The settings file, `site.ini`, is described at the top of `scripts/3-gen-windows.py`.
+
+Silent install, for example from a deployment tool:
+
+```
+DeskworkSuite-<version>-windows-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TYPE=full
+```
 
 ## Checking a MailCraft download
 

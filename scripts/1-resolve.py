@@ -61,8 +61,47 @@ def latest(app):
     return candidates[max(candidates)]
 
 
+def asset(release, pattern):
+    """The one asset of a release matching pattern, with its SHA-256 (None if not exactly one)."""
+    matches = [a for a in release["assets"] if re.match(pattern, a["name"])]
+    if len(matches) != 1:
+        return None
+    a = matches[0]
+    digest = a.get("digest") or ""
+    if digest.startswith("sha256:"):
+        sha = digest.split(":", 1)[1]
+    else:
+        print(f"  computing SHA-256 of {a['name']}", file=sys.stderr)
+        sha = sha256_of(a["browser_download_url"])
+    return {"url": a["browser_download_url"], "file": a["name"], "size": a["size"], "sha256": sha}
+
+
+def resolve_tool(tool):
+    """A Windows remote-access tool: its version and downloads (none for a site file or a shortcut)."""
+    entry = {k: tool[k] for k in ("id", "name", "description")}
+    entry["windows"] = {}
+    entry["kind"] = "site_file" if tool.get("site_file") else "shortcut" if tool.get("shortcut") else "download"
+    if "fixed" in tool:
+        entry["version"] = tool["version"]
+        entry["windows"] = dict(tool["fixed"])
+    elif "repo" in tool:
+        release = gh_json(f"repos/{tool['repo']}/releases/latest")
+        entry["version"] = release["tag_name"].lstrip("v")
+        for arch, pattern in tool["windows"].items():
+            found = asset(release, pattern)
+            if not found:
+                sys.exit(f"ERROR {tool['name']} {release['tag_name']}: no single file matches {arch} ({pattern})")
+            entry["windows"][arch] = found
+    else:
+        entry["version"] = ""
+    if entry["kind"] == "download" and "x64" not in entry["windows"]:
+        sys.exit(f"ERROR {tool['name']}: no Windows x64 download")
+    return entry
+
+
 def main():
-    apps = json.loads((ROOT / "apps.json").read_text())["apps"]
+    spec = json.loads((ROOT / "apps.json").read_text())
+    apps = spec["apps"]
     resolved = []
     failed = False
     for app in apps:
@@ -108,9 +147,14 @@ def main():
         print(f"{app['name']:<11} {tag:<10} {app['repo']}")
     if failed:
         sys.exit("Some downloads were not found: see the errors above.")
+    tools = []
+    for tool in spec.get("tools", []):
+        t = resolve_tool(tool)
+        tools.append(t)
+        print(f"{t['name']:<18} {t['version'] or '-':<10} {t['kind']}")
     out = ROOT / "build" / "resolved.json"
     out.parent.mkdir(exist_ok=True)
-    out.write_text(json.dumps({"apps": resolved}, indent=2) + "\n")
+    out.write_text(json.dumps({"apps": resolved, "tools": tools}, indent=2) + "\n")
     print(f"wrote {out.relative_to(ROOT)}")
 
 

@@ -83,7 +83,7 @@ jobs:
         run: |
           pkg=$(ls build/DeskworkSuite-*-macos-arm64.pkg)
           sudo installer -pkg "$pkg" -target /
-          for app in MailCraft DeckCraft GridCraft PdfCraft NoteCraft DriveCraft; do
+          for app in MailCraft WordCraft DeckCraft GridCraft PdfCraft NoteCraft DriveCraft; do
             test -d "/Applications/$app.app" || { echo "::error::$app.app is missing"; exit 1; }
             v=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "/Applications/$app.app/Contents/Info.plist")
             echo "OK  $app $v"
@@ -135,17 +135,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.resolve.outputs.version }}
         run: |
-          rm -f dist/windows-install-test.log
+          rm -f dist/windows-install-test.log dist/deskwork-site.zip
           python3 - > notes.md <<'EOF'
           import json
           apps = json.load(open("dist/resolved.json"))["apps"]
-          print("Installs the Craft apps that you select, on macOS and Windows.\n")
+          tools = json.load(open("dist/resolved.json")).get("tools", [])
+          print("Installs the Deskwork office apps that you select, on macOS and Windows, and on Windows the remote-access tools.\n")
           print("| App | Version | From |")
           print("|---|---|---|")
           for a in apps:
               print(f"| {a['name']} | [{a['version']}]({a['release_url']}) | {a['repo']} |")
+          print("\n**Windows only, remote access and management** (set up from the firm's `deskwork-site.zip`, which is not published):\n")
+          print("| Tool | Version |")
+          print("|---|---|")
+          for t in tools:
+              print(f"| {t['name']} | {t['version'] or '-'} |")
           print("""
-          **Windows:** `DeskworkSuite-<version>-windows-setup.exe` (x64 and Arm). It downloads the apps that you select from their releases, and checks the SHA-256 of each file. Windows may show "Windows protected your PC": select **More info**, then **Run anyway**.
+          **Windows:** `DeskworkSuite-<version>-windows-setup.exe` (x64 and Arm). Put the firm's `deskwork-site.zip` in the same folder first. It downloads what you select from its release, and checks the SHA-256 of each file. It asks for administrator rights (the remote-access tools are Windows services). Windows may show "Windows protected your PC": select **More info**, then **Run anyway**.
 
           **macOS:** `DeskworkSuite-<version>-macos-arm64.pkg` for Apple silicon, `macos-x64` for Intel. Select **Customise** to choose the apps. The package has no Developer ID: if macOS blocks it, go to **System Settings > Privacy & Security** and select **Open Anyway**.
           """.replace("\n          ", "\n"))

@@ -1,5 +1,5 @@
 {
-  "_comment": "The apps of the Deskwork Suite installer. Each entry names the GitHub repository whose latest release is used, and a regular expression for each download. macOS: 'universal', or 'arm64' and 'x64'. Windows: 'x64' and, if the project builds it, 'arm64' (else Windows on Arm uses x64).",
+  "_comment": "The apps of the Deskwork Suite installer (the office apps). Each entry names the GitHub repository whose latest release is used, and a regular expression for each download. macOS: 'universal', or 'arm64' and 'x64'. Windows: 'x64' and, if the project builds it, 'arm64' (else Windows on Arm uses x64).",
   "apps": [
     {
       "id": "mailcraft",
@@ -13,6 +13,20 @@
       "windows": {
         "x64": "^mailcraft-[0-9.]+-windows-x64\\.msi$",
         "arm64": "^mailcraft-[0-9.]+-windows-arm64\\.msi$"
+      }
+    },
+    {
+      "id": "wordcraft",
+      "name": "WordCraft",
+      "description": "Word processing (.docx)",
+      "repo": "storytold/wordcraft",
+      "app_bundle": "WordCraft.app",
+      "macos": {
+        "universal": "^wordcraft-[0-9.]+-macos-universal\\.dmg$"
+      },
+      "windows": {
+        "x64": "^wordcraft-[0-9.]+-windows-x64\\.msi$",
+        "arm64": "^wordcraft-[0-9.]+-windows-arm64\\.msi$"
       }
     },
     {
@@ -85,6 +99,65 @@
         "x64": "^DriveCraft-[0-9.]+-windows-x64-setup\\.exe$",
         "arm64": "^DriveCraft-[0-9.]+-windows-arm64-setup\\.exe$"
       }
+    }
+  ],
+  "_comment_tools": "Windows only: the remote-access and management clients. 'repo' entries take the latest GitHub release (as the apps); 'fixed' entries pin a URL and its SHA-256 (ZeroTier and Wazuh do not publish on GitHub; the Wazuh agent must match the manager's version). Each needs deskwork-site.zip (made privately by the firm, never in this repository) to be set up, and is skipped without it, except Casvisor, which has no client: it is a desktop shortcut to the site's address.",
+  "tools": [
+    {
+      "id": "zerotier",
+      "name": "ZeroTier One",
+      "description": "VPN to the office network (joins the firm's network)",
+      "version": "1.16.2",
+      "fixed": {
+        "x64": {
+          "url": "https://download.zerotier.com/RELEASES/1.16.2/dist/ZeroTier%20One.msi",
+          "file": "ZeroTier One.msi",
+          "size": 12003840,
+          "sha256": "42514072b0fe44b8f66e0395bcd23a0b1d1642c28ed00831f1527b2f41b14670"
+        }
+      }
+    },
+    {
+      "id": "rustdesk",
+      "name": "RustDesk",
+      "description": "Remote support (set to the firm's RustDesk server)",
+      "repo": "rustdesk/rustdesk",
+      "windows": {
+        "x64": "^rustdesk-[0-9.]+-x86_64\\.msi$",
+        "arm64": "^rustdesk-[0-9.]+-aarch64\\.msi$"
+      }
+    },
+    {
+      "id": "meshcentral",
+      "name": "MeshCentral agent",
+      "description": "Remote management (the firm's MeshCentral, from deskwork-site.zip)",
+      "site_file": true
+    },
+    {
+      "id": "wazuh",
+      "name": "Wazuh agent",
+      "description": "Security monitoring (reports to the firm's Wazuh)",
+      "version": "4.14.11",
+      "fixed": {
+        "x64": {
+          "url": "https://packages.wazuh.com/4.x/windows/wazuh-agent-4.14.11-1.msi",
+          "file": "wazuh-agent-4.14.11-1.msi",
+          "size": 6111232,
+          "sha256": "6927d6579a87c8ad2de09dec99bfbfb233271260bc670fba6199555313ebbb4b"
+        }
+      }
+    },
+    {
+      "id": "casvisor",
+      "name": "Casvisor shortcut",
+      "description": "Desktop shortcut to the firm's Casvisor (it runs in the browser)",
+      "shortcut": true
+    },
+    {
+      "id": "certs",
+      "name": "Firm certificates",
+      "description": "Trusts the firm's own certificate authorities (from deskwork-site.zip)",
+      "site_file": true
     }
   ]
 }

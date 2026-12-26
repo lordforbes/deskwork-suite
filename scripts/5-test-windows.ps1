@@ -1,36 +1,109 @@
-# Phase 5 (Windows, CI): install every app silently with the new installer,
-# and check that Windows lists each one in Settings > Apps.
+# Phase 5 (Windows, CI): install every app and tool silently with the new
+# installer, with a test deskwork-site.zip (made-up values, never the firm's),
+# and check the result: each app in Settings > Apps, ZeroTier joined to the
+# test network, RustDesk pointing at the test server, the Wazuh agent pointing
+# at the test manager, the test certificate trusted, the Casvisor shortcut.
+# The MeshCentral agent comes from the firm's own server, so it is not tested
+# here (its absence must be reported as "skipped", which is checked).
 #
 #   powershell -File scripts/5-test-windows.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$setup = Get-ChildItem (Join-Path $root 'build\DeskworkSuite-*-windows-setup.exe') | Select-Object -First 1
+$build = Join-Path $root 'build'
+$setup = Get-ChildItem (Join-Path $build 'DeskworkSuite-*-windows-setup.exe') | Select-Object -First 1
 if (-not $setup) { throw 'Run scripts/4-build-windows.ps1 first.' }
-$apps = (Get-Content (Join-Path $root 'build\resolved.json') -Raw | ConvertFrom-Json).apps
-$ids = ($apps | ForEach-Object { $_.id }) -join ','
-$log = Join-Path $root 'build\windows-install-test.log'
+$resolved = Get-Content (Join-Path $build 'resolved.json') -Raw | ConvertFrom-Json
+$apps = $resolved.apps
+$log = Join-Path $build 'windows-install-test.log'
 
-Write-Host "Running $($setup.Name) /VERYSILENT /COMPONENTS=$ids"
+# --- A test site: made-up network, server, key and a throwaway certificate.
+$net = '8056c2e21c000001'
+$siteDir = Join-Path $build 'test-site\deskwork-site'
+New-Item -ItemType Directory -Force -Path $siteDir | Out-Null
+$cert = New-SelfSignedCertificate -Subject 'CN=Deskwork Suite Test CA' -KeyUsage CertSign -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(2)
+Export-Certificate -Cert $cert -FilePath (Join-Path $siteDir 'test-ca.crt') | Out-Null
+Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)"
+$rd = @{ host = '127.0.0.2'; relay = '127.0.0.2'; api = ''; key = 'dGVzdGtleXRlc3RrZXl0ZXN0a2V5dGVzdGtleTA=' } | ConvertTo-Json -Compress
+$b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($rd)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+$chars = $b64.ToCharArray(); [array]::Reverse($chars); $rdConfig = -join $chars
+@"
+[site]
+name=Deskwork Suite test
+[certs]
+files=test-ca.crt
+[zerotier]
+network=$net
+[rustdesk]
+config=$rdConfig
+[meshcentral]
+x64=not-in-the-test-site.exe
+[wazuh]
+manager=127.0.0.2
+[casvisor]
+url=https://casvisor.example.test
+name=Casvisor test
+"@ | Set-Content -Encoding ASCII (Join-Path $siteDir 'site.ini')
+$zip = Join-Path $build 'deskwork-site.zip'
+if (Test-Path $zip) { Remove-Item $zip }
+Compress-Archive -Path (Join-Path $siteDir '*') -DestinationPath $zip
+
+# Everything but the MeshCentral agent (its file is missing on purpose: it must be reported).
+$ids = (@($apps | ForEach-Object { $_.id }) + @($resolved.tools | ForEach-Object { $_.id })) -join ','
+Write-Host "Running $($setup.Name) /VERYSILENT /COMPONENTS=$ids /SITE=$zip"
 $p = Start-Process $setup.FullName -Wait -PassThru -ArgumentList @(
-  '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/COMPONENTS=$ids", "/LOG=$log")
-Get-Content $log | Select-String -Pattern 'Running |exit code|Downloaded|Downloading' | ForEach-Object { Write-Host $_.Line }
+  '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/COMPONENTS=$ids", "/SITE=$zip", "/LOG=$log")
+Get-Content $log | Select-String -Pattern 'Running |exit code|Downloaded|Downloading|skipped|Firm settings|Shortcut|Unpacking' | ForEach-Object { Write-Host $_.Line }
 if ($p.ExitCode -ne 0) { throw "The installer ended with exit code $($p.ExitCode)" }
-if (Select-String -Path $log -Pattern ': error |: cancelled' -Quiet) { throw 'An app did not install: see the log.' }
 
+$problems = @()
+$errors = Select-String -Path $log -Pattern ': error |: cancelled' | ForEach-Object { $_.Line }
+if ($errors) { $problems += "errors in the log: $($errors -join ' | ')" }
+
+# --- Office apps and tools in Settings > Apps.
 $keys = @(
   'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
   'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
   'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*')
 $installed = Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object DisplayName
-$missing = @()
-foreach ($app in $apps) {
-  $hit = $installed | Where-Object { $_.DisplayName -like "*$($app.name)*" } | Select-Object -First 1
-  if ($hit) {
-    Write-Host ("OK  {0,-11} {1} {2}" -f $app.name, $hit.DisplayVersion, $hit.InstallLocation)
-  } else {
-    Write-Host "MISSING $($app.name)"
-    $missing += $app.name
-  }
+foreach ($name in @($apps | ForEach-Object { $_.name }) + @('ZeroTier One', 'RustDesk', 'Wazuh Agent')) {
+  $hit = $installed | Where-Object { $_.DisplayName -like "*$name*" } | Select-Object -First 1
+  if ($hit) { Write-Host ("OK  {0,-14} {1}" -f $name, $hit.DisplayVersion) }
+  else { $problems += "not in Settings > Apps: $name" }
 }
-if ($missing) { throw "Not installed: $($missing -join ', ')" }
-Write-Host 'All apps installed.'
+
+# --- ZeroTier: joined to the test network.
+$zt = Get-ChildItem "$env:ProgramData\ZeroTier\One\zerotier-one_*.exe" | Select-Object -First 1
+$nets = if ($zt) { & $zt.FullName -q listnetworks 2>&1 | Out-String } else { '' }
+if ($nets -match $net) { Write-Host "OK  ZeroTier joined $net" } else { $problems += "ZeroTier did not join ${net}: $nets" }
+
+# --- RustDesk: the service runs and its options name the test server.
+$svc = Get-Service -Name RustDesk -ErrorAction SilentlyContinue
+if ($svc) { Write-Host "OK  RustDesk service $($svc.Status)" } else { $problems += 'no RustDesk service' }
+$toml = Get-ChildItem -Recurse -ErrorAction SilentlyContinue -Filter RustDesk2.toml -Path @(
+  "$env:WINDIR\ServiceProfiles\LocalService\AppData\Roaming\RustDesk",
+  "$env:APPDATA\RustDesk", "$env:WINDIR\System32\config\systemprofile\AppData\Roaming\RustDesk")
+$rdText = ($toml | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
+if ($rdText -match "custom-rendezvous-server = '127\.0\.0\.2'") { Write-Host 'OK  RustDesk uses the test server' }
+else { $problems += "RustDesk options do not name the test server ($($toml.FullName -join ', ')): $rdText" }
+
+# --- Wazuh: the agent's configuration names the test manager.
+$ossec = "${env:ProgramFiles(x86)}\ossec-agent\ossec.conf"
+if ((Test-Path $ossec) -and (Select-String -Path $ossec -Pattern '<address>127\.0\.0\.2</address>' -Quiet)) { Write-Host 'OK  Wazuh agent reports to the test manager' }
+else { $problems += 'Wazuh agent: ossec.conf does not name the test manager' }
+if (Get-Service -Name WazuhSvc -ErrorAction SilentlyContinue) { Write-Host 'OK  WazuhSvc exists' } else { $problems += 'no WazuhSvc service' }
+
+# --- The test certificate is trusted machine-wide.
+if (Get-ChildItem Cert:\LocalMachine\Root | Where-Object Subject -eq 'CN=Deskwork Suite Test CA') { Write-Host 'OK  test certificate in Trusted Root' }
+else { $problems += 'test certificate not in Local Machine > Trusted Root' }
+
+# --- The Casvisor shortcut on the public desktop.
+$url = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'Casvisor test.url'
+if ((Test-Path $url) -and (Select-String -Path $url -Pattern 'URL=https://casvisor.example.test' -Quiet)) { Write-Host 'OK  Casvisor shortcut' }
+else { $problems += "no Casvisor shortcut at $url" }
+
+# --- The missing MeshCentral agent is reported, not silently ignored.
+if (Select-String -Path $log -Pattern 'not-in-the-test-site.exe is not in deskwork-site.zip' -Quiet) { Write-Host 'OK  missing MeshCentral agent reported' }
+else { $problems += 'the missing MeshCentral agent was not reported' }
+
+if ($problems) { $problems | ForEach-Object { Write-Host "PROBLEM $_" }; throw "$($problems.Count) problem(s)" }
+Write-Host 'Everything installed and set up.'

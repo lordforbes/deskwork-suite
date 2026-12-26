@@ -7,16 +7,32 @@ Compile it with Inno Setup 6.1 or later (phase 4):
     scripts/3-gen-windows.py
     iscc build/windows/DeskworkSuite.iss
 
-The installer is small: it holds no app. The page "Select Components" has a
-check box for each app, all on by default. After "Install", it downloads the
-selected apps from their GitHub releases, checks the SHA-256 of each file
-(Inno Setup stops on a mismatch), and runs the installer of each app: the
-.msi files with msiexec (/passive: a progress bar, no questions), and the
-setup.exe of DriveCraft with /SILENT. Windows on Arm gets the arm64 build
-when the project has one, else the x64 build (Windows runs it emulated).
+The installer is small: it holds no app. "Select Components" has a check box
+for each office app and each remote-access tool. After "Install", it downloads
+what was selected from its release, checks the SHA-256 of each file (Inno
+Setup stops on a mismatch), and installs it: .msi files with msiexec, the
+setup.exe of DriveCraft with /SILENT. Windows on Arm gets the arm64 build when
+the project has one, else the x64 build (Windows runs it emulated).
 
-The installer itself installs nothing and has no uninstaller: each app has
-its own entry in Settings > Apps.
+The remote-access tools are set up from the firm's own settings, which are
+never in this repository: deskwork-site.zip (made by the firm) next to the
+installer, or /SITE=<zip or folder>. It holds site.ini and the files that it
+names (the MeshCentral agent, certificates). Without it, the tools that need
+it are unticked and, in a silent install, skipped (logged as "skipped").
+
+site.ini (every section optional):
+
+    [site]        name=<firm name, shown in the installer>
+    [certs]       files=<a.crt,b.crt>   (into Local Machine > Trusted Root)
+    [zerotier]    network=<16 hex digits>
+    [rustdesk]    config=<RustDesk's server config string: reversed URL-safe
+                  base64 of {"host","relay","api","key"}>
+    [meshcentral] x64=<agent exe>  arm64=<agent exe, optional>
+    [wazuh]       manager=<address>  group=<agent group, optional>
+    [casvisor]    url=<https://...>  name=<shortcut name, optional>
+
+The installer itself installs nothing else and has no uninstaller: each app
+and tool has its own entry in Settings > Apps.
 """
 import json
 import os
@@ -24,6 +40,20 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# What each tool needs from site.ini to be set up: (section, key).
+NEEDS = {
+    "zerotier": ("zerotier", "network"),
+    "rustdesk": ("rustdesk", "config"),
+    "meshcentral": ("meshcentral", "x64"),
+    "wazuh": ("wazuh", "manager"),
+    "casvisor": ("casvisor", "url"),
+    "certs": ("certs", "files"),
+}
+# The order in which the tools are set up: certificates before anything that
+# connects, ZeroTier before the tools that reach the office over it.
+FIRST = ["certs", "zerotier"]
+AFTER_APPS = ["rustdesk", "meshcentral", "wazuh", "casvisor"]
 
 
 def pas(s):
@@ -36,9 +66,30 @@ def iss(s):
     return s.replace('"', '""')
 
 
+def get_lines(item, local):
+    """Pascal lines adding the download of item (an app or a tool) to the page."""
+    win = item["windows"]
+    x64, arm = win["x64"], win.get("arm64")
+    if arm:
+        return f"""    if IsArm64 then
+      Get(UsePage, {pas(arm['url'])}, {pas(local)}, {pas(arm['sha256'])})
+    else
+      Get(UsePage, {pas(x64['url'])}, {pas(local)}, {pas(x64['sha256'])});"""
+    return f"    Get(UsePage, {pas(x64['url'])}, {pas(local)}, {pas(x64['sha256'])});"
+
+
+def local_name(item):
+    ext = ".msi" if item["windows"]["x64"]["file"].lower().endswith(".msi") else ".exe"
+    return f"{item['id']}{ext}"
+
+
 def main():
     data = json.loads((ROOT / "build" / "resolved.json").read_text())
     apps = data["apps"]
+    tools = {t["id"]: t for t in data.get("tools", [])}
+    unknown = set(tools) - set(NEEDS)
+    if unknown:
+        sys.exit(f"No set-up code for tools: {sorted(unknown)}")
     version = os.environ.get("SUITE_VERSION")
     if not version:
         from datetime import datetime, timezone
@@ -54,33 +105,41 @@ def main():
             sys.exit(f"{app['name']} has no Windows x64 download.")
         components.append(
             f'Name: "{app["id"]}"; Description: "{iss(app["name"])} {app["version"]}: '
-            f'{iss(app["description"])}"; Types: full custom; '
+            f'{iss(app["description"])}"; Types: full office custom; '
             f'ExtraDiskSpaceRequired: {win["x64"]["size"] * 3}'
         )
-        ext = ".msi" if win["x64"]["file"].lower().endswith(".msi") else ".exe"
-        local = f"{app['id']}{ext}"
-        x64, arm = win["x64"], win.get("arm64")
-        if arm:
-            adds.append(
-                f"""  if WizardIsComponentSelected({pas(app['id'])}) then
-  begin
-    if IsArm64 then
-      Get(UsePage, {pas(arm['url'])}, {pas(local)}, {pas(arm['sha256'])})
-    else
-      Get(UsePage, {pas(x64['url'])}, {pas(local)}, {pas(x64['sha256'])});
-  end;"""
-            )
-        else:
-            adds.append(
-                f"""  if WizardIsComponentSelected({pas(app['id'])}) then
-    Get(UsePage, {pas(x64['url'])}, {pas(local)}, {pas(x64['sha256'])});"""
-            )
+        adds.append(f"  if WizardIsComponentSelected({pas(app['id'])}) then\n  begin\n"
+                    f"{get_lines(app, local_name(app))}\n  end;")
         installs.append(
             f"""  if WizardIsComponentSelected({pas(app['id'])}) then
-    InstallApp({pas(app['name'])}, {pas(local)});"""
+    InstallApp({pas(app['name'])}, {pas(local_name(app))});"""
         )
 
+    tool_setups = {}
+    for tid, tool in tools.items():
+        size = tool["windows"]["x64"]["size"] * 3 if tool["kind"] == "download" else 0
+        label = f"{tool['name']} {tool['version']}".strip()
+        components.append(
+            f'Name: "{tid}"; Description: "{iss(label)}: {iss(tool["description"])}"; '
+            f'Types: full custom; ExtraDiskSpaceRequired: {size}'
+        )
+        if tool["kind"] == "download":
+            adds.append(f"  if WizardIsComponentSelected({pas(tid)}) and ToolReady({pas(tid)}) then\n  begin\n"
+                        f"{get_lines(tool, local_name(tool))}\n  end;")
+        arg = pas(local_name(tool)) if tool["kind"] == "download" else "''"
+        tool_setups[tid] = f"""  if WizardIsComponentSelected({pas(tid)}) then
+    SetUpTool({pas(tid)}, {pas(tool['name'])}, {arg});"""
+
+    first = [tool_setups[t] for t in FIRST if t in tool_setups]
+    after = [tool_setups[t] for t in AFTER_APPS if t in tool_setups]
+    needs = "\n".join(
+        f"  if Id = {pas(t)} then Result := SiteValue({pas(s)}, {pas(k)}) <> '';"
+        for t, (s, k) in NEEDS.items() if t in tools
+    )
+    site_tools = ",".join(f"!{t}" for t in tools)
+
     rows = "%n".join(f"{a['name']} {a['version']}" for a in apps)
+    trows = "%n".join(f"{t['name']} {t['version']}".strip() for t in tools.values())
     script = f"""; Generated by scripts/3-gen-windows.py from build/resolved.json. Do not edit.
 #define SuiteVersion "{version}"
 
@@ -94,11 +153,13 @@ VersionInfoVersion=0.0.0.0
 VersionInfoDescription=Deskwork Suite installer
 CreateAppDir=no
 Uninstallable=no
-PrivilegesRequired=lowest
+; The remote-access tools install Windows services.
+PrivilegesRequired=admin
 DisableWelcomePage=no
 DisableReadyPage=no
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..
 OutputBaseFilename=DeskworkSuite-{{#SuiteVersion}}-windows-setup
 Compression=lzma2
@@ -106,11 +167,12 @@ SolidCompression=yes
 SetupLogging=yes
 
 [Messages]
-WelcomeLabel2=Choose which apps to install:%n%n{rows}%n%nDownloads are checked against SHA-256 hashes. MailCraft includes Deskwork sign-in and gets updates from lordforbes/deskwork-suite. DriveCraft comes from lordforbes/drivecraft and includes the Deskwork account. An app that is already installed is updated.
+WelcomeLabel2=Choose what to install.%n%nOffice apps:%n{rows}%n%nRemote access and management:%n{trows}%n%nDownloads are checked against SHA-256 hashes. MailCraft includes Deskwork sign-in and gets updates from lordforbes/deskwork-suite. DriveCraft comes from lordforbes/drivecraft and includes the Deskwork account. The remote-access tools are set up from the firm's deskwork-site.zip, next to this installer. An app that is already installed is updated.
 
 [Types]
-Name: "full"; Description: "All apps"
-Name: "custom"; Description: "Only the apps that I select"; Flags: iscustom
+Name: "full"; Description: "Office apps and remote access"
+Name: "office"; Description: "Office apps only"
+Name: "custom"; Description: "Only what I select"; Flags: iscustom
 
 [Components]
 {chr(10).join(components)}
@@ -118,8 +180,9 @@ Name: "custom"; Description: "Only the apps that I select"; Flags: iscustom
 [Code]
 var
   DownloadPage: TDownloadWizardPage;
-  Failed: String;
-  Downloaded: Boolean;
+  Failed, Skipped: String;
+  Downloaded, SiteLooked: Boolean;
+  SiteDir: String;
 
 function OnDownloadProgress(const Url, FileName: String; const Progress, ProgressMax: Int64): Boolean;
 begin
@@ -128,9 +191,82 @@ begin
   Result := True;
 end;
 
-procedure InitializeWizard;
+{{ The folder of the firm's settings (site.ini and its files), or '' when
+  there are none: /SITE=<zip or folder>, else deskwork-site.zip or a
+  deskwork-site folder next to the installer. A zip is unpacked into the
+  temporary folder. }}
+function Site: String;
+var
+  P, Dest: String;
+  Code: Integer;
 begin
-  DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), 'Downloading the selected apps...', @OnDownloadProgress);
+  if not SiteLooked then
+  begin
+    SiteLooked := True;
+    P := ExpandConstant('{{param:SITE|}}');
+    if P = '' then
+    begin
+      if FileExists(ExpandConstant('{{src}}\\deskwork-site.zip')) then
+        P := ExpandConstant('{{src}}\\deskwork-site.zip')
+      else if DirExists(ExpandConstant('{{src}}\\deskwork-site')) then
+        P := ExpandConstant('{{src}}\\deskwork-site');
+    end;
+    if (P <> '') and (CompareText(ExtractFileExt(P), '.zip') = 0) then
+    begin
+      Dest := ExpandConstant('{{tmp}}\\deskwork-site');
+      Log(Format('Unpacking %s', [P]));
+      if not Exec(ExpandConstant('{{sys}}\\WindowsPowerShell\\v1.0\\powershell.exe'),
+        Format('-NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -LiteralPath ''%s'' -DestinationPath ''%s'' -Force"', [P, Dest]),
+        '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+        Log(Format('Could not unpack %s (code %d)', [P, Code]));
+      P := Dest;
+      {{ A zip made of the folder itself holds deskwork-site\\site.ini. }}
+      if not FileExists(P + '\\site.ini') and FileExists(P + '\\deskwork-site\\site.ini') then
+        P := P + '\\deskwork-site';
+    end;
+    if (P <> '') and FileExists(P + '\\site.ini') then
+    begin
+      SiteDir := P;
+      Log(Format('Firm settings: %s', [SiteDir]));
+    end
+    else
+      Log('No firm settings (deskwork-site.zip): the remote-access tools will be skipped.');
+  end;
+  Result := SiteDir;
+end;
+
+function SiteValue(const Section, Key: String): String;
+begin
+  Result := '';
+  if Site <> '' then
+    Result := Trim(GetIniString(Section, Key, '', Site + '\\site.ini'));
+end;
+
+{{ Whether the firm's settings have what the tool needs. }}
+function ToolReady(const Id: String): Boolean;
+begin
+  Result := False;
+{needs}
+end;
+
+procedure InitializeWizard;
+var
+  Name: String;
+begin
+  DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), 'Downloading what you selected...', @OnDownloadProgress);
+  if Site = '' then
+  begin
+    WizardSelectComponents({pas(site_tools)});
+    WizardForm.SelectComponentsLabel.Caption := WizardForm.SelectComponentsLabel.Caption +
+      ' No deskwork-site.zip was found next to this installer, so the remote-access tools cannot be set up and are unticked.';
+  end
+  else
+  begin
+    Name := SiteValue('site', 'name');
+    if Name <> '' then
+      WizardForm.SelectComponentsLabel.Caption := WizardForm.SelectComponentsLabel.Caption +
+        ' The remote-access tools are set up for ' + Name + '.';
+  end;
 end;
 
 {{ Adds a file to the download page, or (silent install) downloads it now.
@@ -181,28 +317,19 @@ begin
   end;
 end;
 
-procedure InstallApp(const Name, FileName: String);
-var
-  Path, Params, Exe: String;
-  Code: Integer;
+{{ Runs a program and waits; logs and returns its exit code (-1 if it did not start). }}
+function Run(const Exe, Params: String): Integer;
 begin
-  WizardForm.StatusLabel.Caption := Format('Installing %s...', [Name]);
-  Path := ExpandConstant('{{tmp}}\\') + FileName;
-  if CompareText(ExtractFileExt(FileName), '.msi') = 0 then
-  begin
-    Exe := ExpandConstant('{{sys}}\\msiexec.exe');
-    Params := Format('/i "%s" /passive /norestart', [Path]);
-  end
-  else
-  begin
-    Exe := Path;
-    Params := '/SILENT /SUPPRESSMSGBOXES /NORESTART';
-  end;
   Log(Format('Running %s %s', [Exe, Params]));
-  if not Exec(Exe, Params, '', SW_SHOW, ewWaitUntilTerminated, Code) then
-    Code := -1;
+  if not Exec(Exe, Params, '', SW_HIDE, ewWaitUntilTerminated, Result) then
+    Result := -1;
+  Log(Format('exit code %d', [Result]));
+end;
+
+{{ 0: done. 3010: done, Windows restarts later. 1602: the user cancelled. }}
+procedure Check(const Name: String; Code: Integer);
+begin
   Log(Format('%s: exit code %d', [Name, Code]));
-  {{ 0: done. 3010: done, Windows restarts later. 1602: the user cancelled. }}
   if (Code <> 0) and (Code <> 3010) then
   begin
     if Code = 1602 then
@@ -210,6 +337,165 @@ begin
     else
       Failed := Failed + #13#10 + Format('%s: error %d', [Name, Code]);
   end;
+end;
+
+function Msi(const FileName, Props: String): Integer;
+begin
+  Result := Run(ExpandConstant('{{sys}}\\msiexec.exe'),
+    Format('/i "%s" /qn /norestart %s', [ExpandConstant('{{tmp}}\\') + FileName, Props]));
+end;
+
+procedure InstallApp(const Name, FileName: String);
+var
+  Path: String;
+begin
+  WizardForm.StatusLabel.Caption := Format('Installing %s...', [Name]);
+  Path := ExpandConstant('{{tmp}}\\') + FileName;
+  if CompareText(ExtractFileExt(FileName), '.msi') = 0 then
+    Check(Name, Run(ExpandConstant('{{sys}}\\msiexec.exe'), Format('/i "%s" /passive /norestart', [Path])))
+  else
+    Check(Name, Run(Path, '/SILENT /SUPPRESSMSGBOXES /NORESTART'));
+end;
+
+{{ The ZeroTier service's own program (its name has the architecture). }}
+function ZeroTierExe: String;
+var
+  Dir: String;
+begin
+  Dir := ExpandConstant('{{commonappdata}}\\ZeroTier\\One\\');
+  Result := Dir + 'zerotier-one_x64.exe';
+  if IsArm64 and FileExists(Dir + 'zerotier-one_arm64.exe') then
+    Result := Dir + 'zerotier-one_arm64.exe'
+  else if not FileExists(Result) and FileExists(Dir + 'zerotier-one_x86.exe') then
+    Result := Dir + 'zerotier-one_x86.exe';
+end;
+
+procedure SetUpZeroTier(const FileName: String);
+var
+  Net: String;
+  I, Code: Integer;
+begin
+  Net := SiteValue('zerotier', 'network');
+  Code := Msi(FileName, '');
+  Check('ZeroTier One', Code);
+  if (Code <> 0) and (Code <> 3010) then
+    exit;
+  {{ The service takes a few seconds to answer after the install. }}
+  Code := -1;
+  for I := 1 to 20 do
+  begin
+    Code := Run(ZeroTierExe, '-q join ' + Net);
+    if Code = 0 then
+      break;
+    Sleep(3000);
+  end;
+  Check('ZeroTier One: join ' + Net, Code);
+end;
+
+procedure SetUpRustDesk(const FileName: String);
+var
+  Exe: String;
+  I, Code: Integer;
+begin
+  Code := Msi(FileName, '');
+  Check('RustDesk', Code);
+  if (Code <> 0) and (Code <> 3010) then
+    exit;
+  Exe := ExpandConstant('{{commonpf}}\\RustDesk\\rustdesk.exe');
+  {{ --config sets the firm's server and key through the installed service. }}
+  for I := 1 to 10 do
+  begin
+    if FileExists(Exe) then
+      break;
+    Sleep(2000);
+  end;
+  Sleep(5000);
+  Check('RustDesk: firm server', Run(Exe, '--config "' + SiteValue('rustdesk', 'config') + '"'));
+end;
+
+procedure SetUpWazuh(const FileName: String);
+var
+  Props, Group: String;
+  Code: Integer;
+begin
+  Props := Format('WAZUH_MANAGER="%s" WAZUH_REGISTRATION_SERVER="%s"', [SiteValue('wazuh', 'manager'), SiteValue('wazuh', 'manager')]);
+  Group := SiteValue('wazuh', 'group');
+  if Group <> '' then
+    Props := Props + Format(' WAZUH_AGENT_GROUP="%s"', [Group]);
+  Code := Msi(FileName, Props);
+  Check('Wazuh agent', Code);
+  if (Code = 0) or (Code = 3010) then
+    Run(ExpandConstant('{{sys}}\\sc.exe'), 'start WazuhSvc');
+end;
+
+procedure SetUpMesh;
+var
+  F: String;
+begin
+  F := SiteValue('meshcentral', 'x64');
+  if IsArm64 and (SiteValue('meshcentral', 'arm64') <> '') then
+    F := SiteValue('meshcentral', 'arm64');
+  if not FileExists(Site + '\\' + F) then
+  begin
+    Log('MeshCentral agent: ' + F + ' is not in deskwork-site.zip');
+    Failed := Failed + #13#10 + 'MeshCentral agent: ' + F + ' is not in deskwork-site.zip';
+    exit;
+  end;
+  Check('MeshCentral agent', Run(Site + '\\' + F, '-fullinstall'));
+end;
+
+procedure SetUpCerts;
+var
+  Files, F: String;
+  P: Integer;
+begin
+  Files := SiteValue('certs', 'files') + ',';
+  while Files <> '' do
+  begin
+    P := Pos(',', Files);
+    F := Trim(Copy(Files, 1, P - 1));
+    Delete(Files, 1, P);
+    if F = '' then
+      continue;
+    if not FileExists(Site + '\\' + F) then
+    begin
+      Log('Certificate ' + F + ' is not in deskwork-site.zip');
+      Failed := Failed + #13#10 + 'Certificate ' + F + ' is not in deskwork-site.zip';
+    end
+    else
+      Check('Certificate ' + F, Run(ExpandConstant('{{sys}}\\certutil.exe'), Format('-addstore -f Root "%s"', [Site + '\\' + F])));
+  end;
+end;
+
+procedure SetUpCasvisor;
+var
+  Name, Path: String;
+begin
+  Name := SiteValue('casvisor', 'name');
+  if Name = '' then
+    Name := 'Casvisor';
+  Path := ExpandConstant('{{commondesktop}}\\') + Name + '.url';
+  if SaveStringToFile(Path, '[InternetShortcut]' + #13#10 + 'URL=' + SiteValue('casvisor', 'url') + #13#10, False) then
+    Log(Format('Shortcut %s', [Path]))
+  else
+    Failed := Failed + #13#10 + 'Casvisor shortcut: could not write ' + Path;
+end;
+
+procedure SetUpTool(const Id, Name, FileName: String);
+begin
+  if not ToolReady(Id) then
+  begin
+    Log(Format('%s: skipped (not in the firm settings)', [Name]));
+    Skipped := Skipped + #13#10 + Name;
+    exit;
+  end;
+  WizardForm.StatusLabel.Caption := Format('Setting up %s...', [Name]);
+  if Id = 'zerotier' then SetUpZeroTier(FileName)
+  else if Id = 'rustdesk' then SetUpRustDesk(FileName)
+  else if Id = 'wazuh' then SetUpWazuh(FileName)
+  else if Id = 'meshcentral' then SetUpMesh
+  else if Id = 'certs' then SetUpCerts
+  else if Id = 'casvisor' then SetUpCasvisor;
 end;
 
 {{ A silent install (/SILENT, /VERYSILENT) shows no Ready page, so the
@@ -228,15 +514,23 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Msg: String;
 begin
   if CurStep <> ssInstall then
     exit;
   WizardForm.ProgressGauge.Style := npbstMarquee;
+{chr(10).join(first)}
 {chr(10).join(installs)}
+{chr(10).join(after)}
   WizardForm.ProgressGauge.Style := npbstNormal;
+  Msg := '';
   if Failed <> '' then
-    SuppressibleMsgBox('Some apps were not installed:' + Failed + #13#10#13#10 +
-      'The log of the installer has the details.', mbError, MB_OK, IDOK);
+    Msg := 'Some parts were not installed:' + Failed + #13#10#13#10;
+  if Skipped <> '' then
+    Msg := Msg + 'Skipped, because deskwork-site.zip does not set them up:' + Skipped + #13#10#13#10;
+  if Msg <> '' then
+    SuppressibleMsgBox(Msg + 'The log of the installer has the details.', mbError, MB_OK, IDOK);
 end;
 """
     out = ROOT / "build" / "windows" / "DeskworkSuite.iss"
