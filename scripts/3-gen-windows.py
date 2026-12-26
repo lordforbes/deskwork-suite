@@ -541,6 +541,11 @@ begin
     Failed := Failed + #13#10 + 'MailCraft profile: could not make ' + Dir;
     exit;
   end;
+  {{ The folder's own list first, so what goes in takes it: Administrators and SYSTEM may
+    change it, Users may read. (Granted to the files too, the folder's (OI)(CI) flags left
+    them unreadable, even to administrators.) }}
+  Icacls := ExpandConstant('{{sys}}\\icacls.exe');
+  Check('MailCraft profile: access list', Run(Icacls, '"' + Dir + '" /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX /Q'));
   Logo := SiteValue('mailcraft', 'logo');
   if Logo <> '' then
   begin
@@ -560,8 +565,8 @@ begin
     Failed := Failed + #13#10 + 'MailCraft profile: could not write ' + Dir + '\\policies.json';
     exit;
   end;
-  Icacls := ExpandConstant('{{sys}}\\icacls.exe');
-  Check('MailCraft profile: access list', Run(Icacls, '"' + Dir + '" /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX /T /C /Q'));
+  {{ A file left from an earlier install keeps its own list: take the folder's. }}
+  Check('MailCraft profile: files', Run(Icacls, '"' + Dir + '\\*" /reset /C /Q'));
   Check('MailCraft profile: owner', Run(Icacls, '"' + Dir + '" /setowner *S-1-5-32-544 /T /C /Q'));
   Log('MailCraft profile: ' + Dir + '\\policies.json');
 end;
