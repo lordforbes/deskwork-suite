@@ -125,6 +125,7 @@ else { $problems += "Element: no config.json with the test server at $ec" }
 $mcDir = Join-Path $env:ProgramData 'MailCraft'
 $mc = Join-Path $mcDir 'policies.json'
 try { $prof = Get-Content -Raw $mc | ConvertFrom-Json } catch { $prof = $null }
+if ((Test-Path $mc) -and -not $prof) { Write-Host "MailCraft profile as written: $(Get-Content -Raw $mc)"; try { Get-Content -Raw $mc | ConvertFrom-Json | Out-Null } catch { Write-Host "  not JSON: $_" } }
 if ($prof -and $prof.settings.accent -eq '#2F2E67') { Write-Host 'OK  MailCraft profile with the firm colour' }
 else { $problems += "MailCraft: no profile with the firm colour at $mc" }
 if ($prof -and $prof.logo -and (Test-Path $prof.logo)) { Write-Host "OK  MailCraft profile names its logo ($($prof.logo))" }
