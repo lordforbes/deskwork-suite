@@ -390,6 +390,10 @@ begin
     Sleep(3000);
   end;
   Check('ZeroTier One: join ' + Net, Code);
+  {{ The network sends DNS for the firm's own domain (the office DNS may not know it); a
+    client takes it only with allowDNS. Its other names stay with the PC's own DNS. }}
+  if Code = 0 then
+    Check('ZeroTier One: firm DNS', Run(ZeroTierExe, '-q set ' + Net + ' allowDNS=1'));
 end;
 
 procedure SetUpRustDesk(const FileName: String);
@@ -430,7 +434,8 @@ end;
 
 procedure SetUpMesh;
 var
-  F: String;
+  F, Dir, Msh: String;
+  Code: Integer;
 begin
   F := SiteValue('meshcentral', 'x64');
   if IsArm64 and (SiteValue('meshcentral', 'arm64') <> '') then
@@ -441,7 +446,32 @@ begin
     Failed := Failed + #13#10 + 'MeshCentral agent: ' + F + ' is not in deskwork-site.zip';
     exit;
   end;
-  Check('MeshCentral agent', Run(Site + '\\' + F, '-fullinstall'));
+  {{ An agent already on the PC keeps its group and server in the registry, and a new
+    -fullinstall takes those over the company's .msh: remove both first, so the PC joins
+    the company's group (seen on the pilot PC, 26 Dec 2026). }}
+  Dir := ExpandConstant('{{commonpf64}}\\Mesh Agent\\');
+  if FileExists(Dir + 'MeshAgent.exe') then
+  begin
+    Log('MeshCentral agent: an agent is already installed; removing it and its settings');
+    Run(Dir + 'MeshAgent.exe', '-fulluninstall');
+  end;
+  if RegKeyExists(HKLM64, 'SOFTWARE\\Open Source\\Mesh Agent') then
+    RegDeleteKeyIncludingSubkeys(HKLM64, 'SOFTWARE\\Open Source\\Mesh Agent');
+  Code := Run(Site + '\\' + F, '-fullinstall');
+  Check('MeshCentral agent', Code);
+  if Code <> 0 then
+    exit;
+  {{ -fullinstall leaves no .msh beside the installed agent, and without one the service
+    has no group or server and never connects: put the company's there, then restart. }}
+  Msh := ChangeFileExt(Site + '\\' + F, '.msh');
+  if not FileCopy(Msh, Dir + 'MeshAgent.msh', False) then
+  begin
+    Failed := Failed + #13#10 + 'MeshCentral agent: could not copy its settings (.msh)';
+    exit;
+  end;
+  Run(ExpandConstant('{{sys}}\\sc.exe'), 'stop "Mesh Agent"');
+  Sleep(3000);
+  Check('MeshCentral agent: company settings', Run(ExpandConstant('{{sys}}\\sc.exe'), 'start "Mesh Agent"'));
 end;
 
 procedure SetUpCerts;
