@@ -45,6 +45,8 @@ config=element-config.json
 [mailcraft]
 profile=mailcraft-policies.json
 logo=test-logo.png
+[wallpaper]
+file=test-wallpaper.jpg
 [casvisor]
 url=https://casvisor.example.test
 name=Casvisor test
@@ -55,6 +57,11 @@ name=Casvisor test
 '{"organisation":"Deskwork Suite test","logo":"%LOGO%","settings":{"accent":"#2F2E67"}}' |
   Set-Content -Encoding ASCII (Join-Path $siteDir 'mailcraft-policies.json')
 [IO.File]::WriteAllBytes((Join-Path $siteDir 'test-logo.png'), [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='))
+# The firm's wallpaper: a plain JPEG made here.
+Add-Type -AssemblyName System.Drawing
+$bmp = New-Object System.Drawing.Bitmap 64, 36
+$gfx = [System.Drawing.Graphics]::FromImage($bmp); $gfx.Clear([System.Drawing.Color]::FromArgb(47, 46, 103)); $gfx.Dispose()
+$bmp.Save((Join-Path $siteDir 'test-wallpaper.jpg'), [System.Drawing.Imaging.ImageFormat]::Jpeg); $bmp.Dispose()
 $zip = Join-Path $build 'deskwork-site.zip'
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path (Join-Path $siteDir '*') -DestinationPath $zip
@@ -137,6 +144,14 @@ foreach ($item in @($mcDir, $mc) | Where-Object { Test-Path $_ }) {
   if ($open) { $problems += "MailCraft: others may change $item ($($open.IdentityReference -join ', '))" }
 }
 if (-not ($problems -match 'MailCraft: .* (owned|change)')) { Write-Host 'OK  MailCraft profile only administrators may change' }
+
+# --- The firm's wallpaper: in Program Files, set up for each person at sign-in, and already set for this one.
+$wp = Join-Path $env:ProgramFiles 'Deskwork\Wallpaper\wallpaper.jpg'
+if (Test-Path $wp) { Write-Host "OK  wallpaper at $wp" } else { $problems += "wallpaper: not at $wp" }
+$wpAs = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\Deskwork-Wallpaper' -ErrorAction SilentlyContinue
+if ($wpAs -and $wpAs.StubPath -match 'wallpaper') { Write-Host 'OK  wallpaper set up for each person (Active Setup)' } else { $problems += 'wallpaper: no Active Setup entry' }
+$mine = (Get-ItemProperty 'HKCU:\Control Panel\Desktop' -ErrorAction SilentlyContinue).Wallpaper
+if ($mine -eq $wp) { Write-Host 'OK  wallpaper set for the installing user' } else { $problems += "wallpaper: the installing user's is '$mine'" }
 
 # --- The missing MeshCentral agent is reported, not silently ignored.
 if (Select-String -Path $log -Pattern 'not-in-the-test-site.exe is not in deskwork-site.zip' -Quiet) { Write-Host 'OK  missing MeshCentral agent reported' }
