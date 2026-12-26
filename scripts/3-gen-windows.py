@@ -438,6 +438,7 @@ end;
 procedure SetUpMesh;
 var
   F, Dir, Msh: String;
+  Have, Want: AnsiString;
   Code: Integer;
 begin
   F := SiteValue('meshcentral', 'x64');
@@ -453,6 +454,16 @@ begin
     -fullinstall takes those over the company's .msh: remove both first, so the PC joins
     the company's group (seen on the pilot PC, 26 Dec 2026). }}
   Dir := ExpandConstant('{{commonpf64}}\\Mesh Agent\\');
+  Msh := ChangeFileExt(Site + '\\' + F, '.msh');
+  {{ Already the company's agent (its .msh is the one this installer put there): keep it.
+    A reinstall would give the PC a new identity and leave the old one in MeshCentral. }}
+  if FileExists(Dir + 'MeshAgent.exe') and LoadStringFromFile(Dir + 'MeshAgent.msh', Have)
+    and LoadStringFromFile(Msh, Want) and (Have = Want) then
+  begin
+    Log('MeshCentral agent: already set up for this company; kept');
+    Run(ExpandConstant('{{sys}}\\net.exe'), 'start "Mesh Agent"');
+    exit;
+  end;
   if FileExists(Dir + 'MeshAgent.exe') then
   begin
     Log('MeshCentral agent: an agent is already installed; removing it and its settings');
@@ -466,7 +477,6 @@ begin
     exit;
   {{ -fullinstall leaves no .msh beside the installed agent, and without one the service
     has no group or server and never connects: put the company's there, then restart. }}
-  Msh := ChangeFileExt(Site + '\\' + F, '.msh');
   if not FileCopy(Msh, Dir + 'MeshAgent.msh', False) then
   begin
     Failed := Failed + #13#10 + 'MeshCentral agent: could not copy its settings (.msh)';
