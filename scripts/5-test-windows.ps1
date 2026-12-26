@@ -129,7 +129,7 @@ if ($prof -and $prof.settings.accent -eq '#2F2E67') { Write-Host 'OK  MailCraft 
 else { $problems += "MailCraft: no profile with the firm colour at $mc" }
 if ($prof -and $prof.logo -and (Test-Path $prof.logo)) { Write-Host "OK  MailCraft profile names its logo ($($prof.logo))" }
 else { $problems += 'MailCraft: the profile names no logo that exists' }
-foreach ($item in @($mcDir, $mc)) {
+foreach ($item in @($mcDir, $mc) | Where-Object { Test-Path $_ }) {
   $acl = Get-Acl $item
   if ($acl.Owner -notmatch 'Administrators|SYSTEM') { $problems += "MailCraft: $item is owned by $($acl.Owner)" }
   $open = $acl.Access | Where-Object { $_.AccessControlType -eq 'Allow' -and $_.IdentityReference -match 'Users|Everyone|Authenticated' -and $_.FileSystemRights -match 'Write|Modify|FullControl|Delete|ChangePermissions|TakeOwnership' }
