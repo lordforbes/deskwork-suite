@@ -42,12 +42,19 @@ x64=not-in-the-test-site.exe
 manager=127.0.0.2
 [element]
 config=element-config.json
+[mailcraft]
+profile=mailcraft-policies.json
+logo=test-logo.png
 [casvisor]
 url=https://casvisor.example.test
 name=Casvisor test
 "@ | Set-Content -Encoding ASCII (Join-Path $siteDir 'site.ini')
 '{"default_server_config":{"m.homeserver":{"base_url":"https://matrix.example.test","server_name":"example.test"}},"disable_custom_urls":true}' |
   Set-Content -Encoding ASCII (Join-Path $siteDir 'element-config.json')
+# MailCraft's organisation profile: %LOGO% becomes the logo's path when installed.
+'{"organisation":"Deskwork Suite test","logo":"%LOGO%","settings":{"accent":"#2F2E67"}}' |
+  Set-Content -Encoding ASCII (Join-Path $siteDir 'mailcraft-policies.json')
+[IO.File]::WriteAllBytes((Join-Path $siteDir 'test-logo.png'), [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='))
 $zip = Join-Path $build 'deskwork-site.zip'
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path (Join-Path $siteDir '*') -DestinationPath $zip
@@ -113,6 +120,22 @@ else { $problems += 'Element: no Active Setup entry' }
 $ec = Join-Path $env:APPDATA 'Element\config.json'
 if ((Test-Path $ec) -and (Select-String -Path $ec -Pattern 'matrix\.example\.test' -Quiet)) { Write-Host 'OK  Element config names the test chat server' }
 else { $problems += "Element: no config.json with the test server at $ec" }
+
+# --- MailCraft: the firm's profile where it reads one, which only administrators may change.
+$mcDir = Join-Path $env:ProgramData 'MailCraft'
+$mc = Join-Path $mcDir 'policies.json'
+try { $prof = Get-Content -Raw $mc | ConvertFrom-Json } catch { $prof = $null }
+if ($prof -and $prof.settings.accent -eq '#2F2E67') { Write-Host 'OK  MailCraft profile with the firm colour' }
+else { $problems += "MailCraft: no profile with the firm colour at $mc" }
+if ($prof -and $prof.logo -and (Test-Path $prof.logo)) { Write-Host "OK  MailCraft profile names its logo ($($prof.logo))" }
+else { $problems += 'MailCraft: the profile names no logo that exists' }
+foreach ($item in @($mcDir, $mc)) {
+  $acl = Get-Acl $item
+  if ($acl.Owner -notmatch 'Administrators|SYSTEM') { $problems += "MailCraft: $item is owned by $($acl.Owner)" }
+  $open = $acl.Access | Where-Object { $_.AccessControlType -eq 'Allow' -and $_.IdentityReference -match 'Users|Everyone|Authenticated' -and $_.FileSystemRights -match 'Write|Modify|FullControl|Delete|ChangePermissions|TakeOwnership' }
+  if ($open) { $problems += "MailCraft: others may change $item ($($open.IdentityReference -join ', '))" }
+}
+if (-not ($problems -match 'MailCraft: .* (owned|change)')) { Write-Host 'OK  MailCraft profile only administrators may change' }
 
 # --- The missing MeshCentral agent is reported, not silently ignored.
 if (Select-String -Path $log -Pattern 'not-in-the-test-site.exe is not in deskwork-site.zip' -Quiet) { Write-Host 'OK  missing MeshCentral agent reported' }
