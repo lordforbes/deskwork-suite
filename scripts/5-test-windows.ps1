@@ -127,6 +127,10 @@ else { $problems += 'Element: no Active Setup entry' }
 $ec = Join-Path $env:APPDATA 'Element\config.json'
 if ((Test-Path $ec) -and (Select-String -Path $ec -Pattern 'matrix\.example\.test' -Quiet)) { Write-Host 'OK  Element config names the test chat server' }
 else { $problems += "Element: no config.json with the test server at $ec" }
+# Element starts with Windows for this person, hidden in the tray, so chat notifications come without opening it.
+$run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Element
+if ($run -and $run -match 'element-desktop\\Element\.exe' -and $run -match '--hidden') { Write-Host "OK  Element starts at sign-in ($run)" }
+else { $problems += "Element: not set to start at sign-in (Run: '$run')" }
 
 # --- MailCraft: the firm's profile where it reads one, which only administrators may change.
 $mcDir = Join-Path $env:ProgramData 'MailCraft'
