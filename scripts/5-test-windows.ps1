@@ -131,6 +131,8 @@ else { $problems += "Element: no config.json with the test server at $ec" }
 $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Element
 if ($run -and $run -match 'element-desktop\\Element\.exe' -and $run -match '--hidden') { Write-Host "OK  Element starts at sign-in ($run)" }
 else { $problems += "Element: not set to start at sign-in (Run: '$run')" }
+$exe = if ($run -match '^"([^"]+)"') { [Environment]::ExpandEnvironmentVariables($Matches[1]) } else { '' }
+if ($exe -and (Test-Path $exe)) { Write-Host "OK  Element's start-up entry points at $exe" } else { $problems += "Element: the start-up entry's program is not there ('$exe')" }
 
 # --- MailCraft: the firm's profile where it reads one, which only administrators may change.
 $mcDir = Join-Path $env:ProgramData 'MailCraft'

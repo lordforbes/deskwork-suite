@@ -52,7 +52,7 @@ rights, because they are Windows services.
 | **RustDesk** | Installs it and sets the firm's RustDesk server and key. |
 | **MeshCentral agent** | Installs the agent for the firm's device group (the agent file comes in `deskwork-site.zip`). An agent already on the PC, from any group, is removed first. |
 | **Wazuh agent** | Installs the agent, reporting to the firm's Wazuh manager. |
-| **Element** | Team chat and video calls (Element Call is built in), set to the firm's chat server. Element installs for each person: it is set up for the person installing now, and for everyone else at their next sign-in. Also in the "Office apps only" type. |
+| **Element** | Team chat and video calls (Element Call is built in), set to the firm's chat server. Element installs for each person: it is set up for the person installing now, and for everyone else at their next sign-in. It starts with Windows, hidden in the tray, so chat notifications arrive without opening it (Element's own "Start automatically after system login" switch turns that off). Also in the "Office apps only" type. |
 | **Casvisor** | Has no client (it runs in the browser): a desktop shortcut to the firm's Casvisor. |
 | **Firm certificates** | Trusts the firm's own certificate authorities. |
 | **MailCraft's firm profile** | When MailCraft is chosen and the firm's settings have one: the firm's name, logo and colour for MailCraft (its organisation profile, `%ProgramData%\MailCraft\policies.json`, which only administrators may change). Each person may still pick another colour. |
