@@ -82,6 +82,7 @@ def resolve_tool(tool):
     entry["windows"] = {}
     entry["kind"] = "site_file" if tool.get("site_file") else "shortcut" if tool.get("shortcut") else "download"
     entry["office"] = bool(tool.get("office"))
+    entry["optional"] = bool(tool.get("optional"))
     if "fixed" in tool:
         entry["version"] = tool["version"]
         entry["windows"] = dict(tool["fixed"])

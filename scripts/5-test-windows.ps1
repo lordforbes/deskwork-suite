@@ -3,7 +3,7 @@
 # and check the result: each app in Settings > Apps, ZeroTier joined to the
 # test network, RustDesk pointing at the test server, the Wazuh agent pointing
 # at the test manager, the test certificate trusted, Element set to the test
-# chat server, the Casvisor shortcut.
+# chat server, the Casvisor shortcut, Yogurt (optional meeting notes) for this person.
 # The MeshCentral agent comes from the firm's own server, so it is not tested
 # here (its absence must be reported as "skipped", which is checked).
 #
@@ -119,6 +119,13 @@ else { $problems += 'test certificate not in Local Machine > Trusted Root' }
 $url = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'Casvisor test.url'
 if ((Test-Path $url) -and (Select-String -Path $url -Pattern 'URL=https://casvisor.example.test' -Quiet)) { Write-Host 'OK  Casvisor shortcut' }
 else { $problems += "no Casvisor shortcut at $url" }
+
+# --- Yogurt (optional meeting notes): registered for each person at sign-in, and installed now for this one.
+$ya = 'HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\Deskwork-Yogurt'
+if ((Test-Path $ya) -and ((Get-ItemProperty $ya).StubPath -match 'yogurt-user\.cmd')) { Write-Host 'OK  Yogurt registered for each person (Active Setup)' }
+else { $problems += 'Yogurt: no Active Setup entry' }
+$yh = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*Yogurt*' } | Select-Object -First 1
+if ($yh) { Write-Host "OK  Yogurt installed for this person ($($yh.DisplayVersion))" } else { $problems += 'Yogurt: not installed for this person (HKCU Settings > Apps)' }
 
 # --- Element: registered for each person at sign-in, and set up now for this one.
 $as = 'HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\Deskwork-Element'

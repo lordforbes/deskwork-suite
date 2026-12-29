@@ -63,6 +63,12 @@ class Tools(unittest.TestCase):
         with self.assertRaises(SystemExit):
             resolve_tool(dict(id='x', name='X', description='d', repo='a/b', windows=dict(x64='^x$')))
 
+    def test_optional_is_kept(self):
+        self.api.return_value = dict(tag_name='v0.3.127', assets=[dict(name='Yogurt-windows-x64-setup.exe', browser_download_url='u', size=5, digest='sha256:aa')])
+        t = resolve_tool(dict(id='yogurt', name='Yogurt', description='d', repo='FrigadeHQ/yogurt', optional=True, windows=dict(x64=r'^Yogurt-windows-x64-setup\.exe$')))
+        self.assertEqual((t['optional'], t['version'], t['kind']), (True, '0.3.127', 'download'))
+        self.assertFalse(resolve_tool(dict(id='m', name='M', description='d', site_file=True))['optional'])
+
     def test_site_file_and_shortcut_have_no_download(self):
         self.assertEqual(resolve_tool(dict(id='m', name='M', description='d', site_file=True))['kind'], 'site_file')
         self.assertEqual(resolve_tool(dict(id='c', name='C', description='d', shortcut=True))['kind'], 'shortcut')

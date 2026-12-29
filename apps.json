@@ -101,7 +101,7 @@
       }
     }
   ],
-  "_comment_tools": "Windows only: the remote-access and management clients. 'repo' entries take the latest GitHub release (as the apps); 'fixed' entries pin a URL and its SHA-256 (ZeroTier, Wazuh and Element do not publish their Windows installers on GitHub; the Wazuh agent must match the manager's version). 'office': true puts a tool in the Office apps type too. Each needs deskwork-site.zip (made privately by the firm, never in this repository) to be set up, and is skipped without it, except Casvisor, which has no client: it is a desktop shortcut to the site's address.",
+  "_comment_tools": "Windows only: the remote-access and management clients. 'repo' entries take the latest GitHub release (as the apps); 'fixed' entries pin a URL and its SHA-256 (ZeroTier, Wazuh and Element do not publish their Windows installers on GitHub; the Wazuh agent must match the manager's version). 'office': true puts a tool in the Office apps type too. Each needs deskwork-site.zip (made privately by the firm, never in this repository) to be set up, and is skipped without it, except Casvisor, which has no client: it is a desktop shortcut to the site's address. 'optional': true leaves a tool out of the Full and Office types (tick it under 'Only what I select'); such a tool needs nothing from deskwork-site.zip.",
   "tools": [
     {
       "id": "zerotier",
@@ -166,6 +166,16 @@
           "size": 208596144,
           "sha256": "8f8b94e47d9b539828ad90b8bdece5c7a8f278bc7669040cd2aaa605d66afcfd"
         }
+      }
+    },
+    {
+      "id": "yogurt",
+      "name": "Yogurt",
+      "description": "Meeting notes on this computer, optional (transcribed and summarised on the computer itself; nothing is uploaded)",
+      "repo": "FrigadeHQ/yogurt",
+      "optional": true,
+      "windows": {
+        "x64": "^Yogurt-windows-x64-setup\\.exe$"
       }
     },
     {
