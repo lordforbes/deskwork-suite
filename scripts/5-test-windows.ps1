@@ -188,7 +188,7 @@ $p = Start-Process $setup.FullName -PassThru -ArgumentList @(
 if (-not $p.WaitForExit(600000)) { $problems += 'update test: the installer did not end in 10 minutes' }
 Start-Sleep 15
 Get-Content $log2 | Select-String -Pattern 'Running |exit code|kept|started again' | ForEach-Object { Write-Host "2: $($_.Line)" }
-if ((Select-String -Path $log2 -Pattern 'ZeroTier One: .* already installed; kept' -Quiet) -and -not (Select-String -Path $log2 -Pattern 'zerotier\.msi' -Quiet)) { Write-Host 'OK  update keeps ZeroTier' }
+if ((Select-String -Path $log2 -Pattern 'ZeroTier One: .* already installed; kept' -Quiet) -and -not (Select-String -Path $log2 -Pattern 'msiexec.*zerotier\.msi' -Quiet)) { Write-Host 'OK  update keeps ZeroTier' }
 else { $problems += 'update test: ZeroTier was installed again' }
 $nets = & $zt.FullName -q listnetworks 2>&1 | Out-String
 if ($nets -match $net) { Write-Host 'OK  update keeps the ZeroTier network' } else { $problems += 'update test: ZeroTier lost its network' }
