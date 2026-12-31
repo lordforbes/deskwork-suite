@@ -170,5 +170,33 @@ if ($mine -eq $wp) { Write-Host 'OK  wallpaper set for the installing user' } el
 if (Select-String -Path $log -Pattern 'not-in-the-test-site.exe is not in deskwork-site.zip' -Quiet) { Write-Host 'OK  missing MeshCentral agent reported' }
 else { $problems += 'the missing MeshCentral agent was not reported' }
 
+# --- Again, as an update on a staff PC: DriveCraft and Element are open. ZeroTier has the right version, so it is not
+# installed again (that cuts the PC's connection, and its installer hangs where another program opens folders: pilot PC,
+# 31 Dec 2026). DriveCraft and Element are closed for the update, so they must be started again: else files stop syncing.
+$open = @{ DriveCraft = "$env:LOCALAPPDATA\Programs\DriveCraft\DriveCraft.exe"; Element = "$env:LOCALAPPDATA\element-desktop\Element.exe" }
+$hidden = @{ DriveCraft = '--autostart'; Element = '--hidden' }
+$before = @{}
+foreach ($n in $open.Keys) { if (-not (Get-Process $n -ErrorAction SilentlyContinue)) { Start-Process $open[$n] -ArgumentList $hidden[$n] } }
+Start-Sleep 15
+foreach ($n in $open.Keys) {
+  $before[$n] = @(Get-Process $n -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+  if (-not $before[$n]) { $problems += "update test: $n does not stay open on this machine" }
+}
+$log2 = Join-Path $build 'windows-update-test.log'
+$p = Start-Process $setup.FullName -PassThru -ArgumentList @(
+  '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/COMPONENTS=zerotier,drivecraft,element', "/SITE=$zip", "/LOG=$log2")
+if (-not $p.WaitForExit(600000)) { $problems += 'update test: the installer did not end in 10 minutes' }
+Start-Sleep 15
+Get-Content $log2 | Select-String -Pattern 'Running |exit code|kept|started again' | ForEach-Object { Write-Host "2: $($_.Line)" }
+if ((Select-String -Path $log2 -Pattern 'ZeroTier One: .* already installed; kept' -Quiet) -and -not (Select-String -Path $log2 -Pattern 'zerotier\.msi' -Quiet)) { Write-Host 'OK  update keeps ZeroTier' }
+else { $problems += 'update test: ZeroTier was installed again' }
+$nets = & $zt.FullName -q listnetworks 2>&1 | Out-String
+if ($nets -match $net) { Write-Host 'OK  update keeps the ZeroTier network' } else { $problems += 'update test: ZeroTier lost its network' }
+foreach ($n in $open.Keys) {
+  $now = @(Get-Process $n -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+  if ($now) { Write-Host "OK  $n is open after the update (before: $($before[$n] -join ' '), now: $($now -join ' '))" }
+  else { $problems += "update test: $n was open before the update and is closed after it" }
+}
+
 if ($problems) { $problems | ForEach-Object { Write-Host "PROBLEM $_" }; throw "$($problems.Count) problem(s)" }
 Write-Host 'Everything installed and set up.'
