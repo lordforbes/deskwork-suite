@@ -731,7 +731,8 @@ begin
     ':set' + #13#10 +
     'rem Starts with Windows, hidden in the tray, so chat notifications come without opening it (Element''s own' + #13#10 +
     'rem "Start automatically after system login" switch is this same entry, so the person can turn it off).' + #13#10 +
-    'reg add "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v Element /t REG_SZ /d "\\"%LOCALAPPDATA%\\element-desktop\\Element.exe\\" --hidden" /f >nul' + #13#10, False) then
+    'reg add "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v Element /t REG_SZ /d "\\"%LOCALAPPDATA%\\element-desktop\\Element.exe\\" --hidden" /f >nul' + #13#10 +
+    'if not exist "%E%\\Update.exe" exit /b 1' + #13#10, False) then
   begin
     Failed := Failed + #13#10 + 'Element: could not write element-user.cmd';
     exit;
