@@ -149,6 +149,7 @@ def main():
 
     # ",1" after the version (27 Dec, start at sign-in): Active Setup runs element-user.cmd again for people set up before.
     element_version = pas(tools.get("element", {}).get("version", "").replace(".", ",") + ",1")
+    element_app = pas(tools.get("element", {}).get("version", ""))
     zerotier_version = pas(tools.get("zerotier", {}).get("version", ""))
     yogurt_version = pas(",".join(re.findall(r"\d+", tools.get("yogurt", {}).get("version", "0")))[:40] or "0")
     rows = "%n".join(f"{a['name']} {a['version']}" for a in apps)
@@ -723,7 +724,11 @@ begin
     'rem Deskwork Suite: Element for this person, with the firm''s chat server (config.json).' + #13#10 +
     'if not exist "%APPDATA%\\Element" mkdir "%APPDATA%\\Element"' + #13#10 +
     'copy /y "' + Dir + 'config.json" "%APPDATA%\\Element\\config.json" >nul' + #13#10 +
+    'rem This version is here and complete: keep it. Its installer deletes the old copy first.' + #13#10 +
+    'set "E=%LOCALAPPDATA%\\element-desktop"' + #13#10 +
+    'if exist "%E%\\Update.exe" if exist "%E%\\app-' + {element_app} + '\\resources\\app.asar" if exist "%E%\\app-' + {element_app} + '\\Element.exe" goto set' + #13#10 +
     '"' + Dir + 'ElementSetup.exe" --silent' + #13#10 +
+    ':set' + #13#10 +
     'rem Starts with Windows, hidden in the tray, so chat notifications come without opening it (Element''s own' + #13#10 +
     'rem "Start automatically after system login" switch is this same entry, so the person can turn it off).' + #13#10 +
     'reg add "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v Element /t REG_SZ /d "\\"%LOCALAPPDATA%\\element-desktop\\Element.exe\\" --hidden" /f >nul' + #13#10, False) then
@@ -742,6 +747,13 @@ begin
     Log('Element: set up for each person at sign-in (Active Setup ' + Key + ')');
   if CompareText(GetUserNameString, 'SYSTEM') = 0 then
     exit;
+  {{ An open Element locks its files, and its installer then fails half-way and waits for ever behind a
+    hidden message (seen on the pilot PC, 31 Dec 2026). It starts again at the end (StartAgain). }}
+  if IsOpen('Element.exe') then
+  begin
+    Run(ExpandConstant('{{sys}}\\taskkill.exe'), '/F /T /IM Element.exe');
+    Sleep(3000);
+  end;
   if ExecAsOriginalUser(ExpandConstant('{{sys}}\\cmd.exe'), '/c ""' + Dir + 'element-user.cmd""', '', SW_HIDE, ewWaitUntilTerminated, Code) then
     Check('Element: for ' + GetUserNameString, Code)
   else
