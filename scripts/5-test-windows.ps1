@@ -183,6 +183,8 @@ foreach ($n in $open.Keys) {
   if (-not $before[$n]) { $problems += "update test: $n does not stay open on this machine" }
 }
 $log2 = Join-Path $build 'windows-update-test.log'
+$elDir = Get-ChildItem "$env:LOCALAPPDATA\element-desktop\app-*" -Directory | Select-Object -First 1
+$elMade = $elDir.CreationTimeUtc
 $p = Start-Process $setup.FullName -PassThru -ArgumentList @(
   '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/COMPONENTS=zerotier,drivecraft,element', "/SITE=$zip", "/LOG=$log2")
 if (-not $p.WaitForExit(600000)) { $problems += 'update test: the installer did not end in 10 minutes' }
@@ -197,6 +199,22 @@ foreach ($n in $open.Keys) {
   if ($now) { Write-Host "OK  $n is open after the update (before: $($before[$n] -join ' '), now: $($now -join ' '))" }
   else { $problems += "update test: $n was open before the update and is closed after it" }
 }
+# Element has the right version, so it stays: its installer first deletes the old copy, and fails half-way when Element is
+# open, with a message that nobody sees (pilot PC, 31 Dec 2026).
+if ((Test-Path $elDir.FullName) -and (Get-Item $elDir.FullName).CreationTimeUtc -eq $elMade) { Write-Host 'OK  update keeps Element' }
+else { $problems += 'update test: Element was installed again' }
+
+# --- And a half removed Element, still open: it is closed, and installed again.
+$upd = "$env:LOCALAPPDATA\element-desktop\Update.exe"
+if (Test-Path $upd) { Remove-Item $upd -Force } else { $problems += 'repair test: Element has no Update.exe to remove' }
+$log3 = Join-Path $build 'windows-repair-test.log'
+$p = Start-Process $setup.FullName -PassThru -ArgumentList @(
+  '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/COMPONENTS=element', "/SITE=$zip", "/LOG=$log3")
+if (-not $p.WaitForExit(300000)) { $problems += 'repair test: the installer did not end in 5 minutes' }
+Start-Sleep 15
+Get-Content $log3 | Select-String -Pattern 'Running |exit code|kept|started again' | ForEach-Object { Write-Host "3: $($_.Line)" }
+if ((Test-Path $upd) -and (Test-Path (Join-Path $elDir.FullName 'resources\app.asar')) -and (Get-Process Element -ErrorAction SilentlyContinue)) { Write-Host 'OK  a broken Element is installed again, and open' }
+else { $problems += 'repair test: Element is not complete and open' }
 
 if ($problems) { $problems | ForEach-Object { Write-Host "PROBLEM $_" }; throw "$($problems.Count) problem(s)" }
 Write-Host 'Everything installed and set up.'
