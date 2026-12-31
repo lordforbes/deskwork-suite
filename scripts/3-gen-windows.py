@@ -149,6 +149,7 @@ def main():
 
     # ",1" after the version (27 Dec, start at sign-in): Active Setup runs element-user.cmd again for people set up before.
     element_version = pas(tools.get("element", {}).get("version", "").replace(".", ",") + ",1")
+    zerotier_version = pas(tools.get("zerotier", {}).get("version", ""))
     yogurt_version = pas(",".join(re.findall(r"\d+", tools.get("yogurt", {}).get("version", "0")))[:40] or "0")
     rows = "%n".join(f"{a['name']} {a['version']}" for a in apps)
     trows = "%n".join(f"{t['name']} {t['version']}".strip() for t in tools.values())
@@ -357,6 +358,28 @@ begin
     Format('/i "%s" /qn /norestart %s', [ExpandConstant('{{tmp}}\\') + FileName, Props]));
 end;
 
+{{ A program with this file name runs. }}
+function IsOpen(const Exe: String): Boolean;
+begin
+  Result := Run(ExpandConstant('{{sys}}\\cmd.exe'), Format('/c tasklist /NH /FI "IMAGENAME eq %s" | find /I "%s"', [Exe, Exe])) = 0;
+end;
+
+{{ DriveCraft and Element are closed for their update. If the person had one open, it starts
+  again, hidden: else their files stop syncing, or chat messages stop, until the next sign-in. }}
+procedure StartAgain(const Name, Exe, Path, Params: String);
+var
+  Code: Integer;
+begin
+  if (CompareText(GetUserNameString, 'SYSTEM') = 0) or IsOpen(Exe) then
+    exit;
+  if ExecAsOriginalUser(ExpandConstant('{{sys}}\\cmd.exe'),
+    Format('/c if exist "%%LOCALAPPDATA%%\\%s" start "" "%%LOCALAPPDATA%%\\%s" %s', [Path, Path, Params]),
+    '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    Log(Name + ': started again')
+  else
+    Log(Name + ': could not start it again');
+end;
+
 procedure InstallApp(const Name, FileName: String);
 var
   Path: String;
@@ -382,16 +405,46 @@ begin
     Result := Dir + 'zerotier-one_x86.exe';
 end;
 
+{{ The version of ZeroTier in this installer is on the PC already, and its service answers. }}
+function ZeroTierCurrent: Boolean;
+var
+  Names: TArrayOfString;
+  Name, Version: String;
+  I, K, Root: Integer;
+begin
+  Result := False;
+  for K := 0 to 1 do
+  begin
+    if K = 0 then Root := HKLM32 else Root := HKLM64;
+    if RegGetSubkeyNames(Root, 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall', Names) then
+      for I := 0 to GetArrayLength(Names) - 1 do
+        if RegQueryStringValue(Root, 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\' + Names[I], 'DisplayName', Name)
+          and RegQueryStringValue(Root, 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\' + Names[I], 'DisplayVersion', Version)
+          and (Name = 'ZeroTier One') and (Version = {zerotier_version}) then
+          Result := True;
+  end;
+  if Result then
+    Result := Run(ZeroTierExe, '-q info') = 0;
+end;
+
 procedure SetUpZeroTier(const FileName: String);
 var
   Net: String;
   I, Code: Integer;
 begin
   Net := SiteValue('zerotier', 'network');
-  Code := Msi(FileName, '');
-  Check('ZeroTier One', Code);
-  if (Code <> 0) and (Code <> 3010) then
-    exit;
+  {{ Not again when it is there: that cuts the connection of a PC outside the office, and
+    ZeroTier's installer opens a folder and waits for its window, which hangs where another
+    program than Explorer opens folders (seen on the pilot PC, 31 Dec 2026). }}
+  if ZeroTierCurrent then
+    Log('ZeroTier One: ' + {zerotier_version} + ' already installed; kept')
+  else
+  begin
+    Code := Msi(FileName, '');
+    Check('ZeroTier One', Code);
+    if (Code <> 0) and (Code <> 3010) then
+      exit;
+  end;
   {{ The service takes a few seconds to answer after the install. }}
   Code := -1;
   for I := 1 to 20 do
@@ -773,16 +826,23 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Msg: String;
+  DriveOpen, ElementOpen: Boolean;
 begin
   if CurStep <> ssInstall then
     exit;
   WizardForm.ProgressGauge.Style := npbstMarquee;
+  DriveOpen := WizardIsComponentSelected('drivecraft') and IsOpen('DriveCraft.exe');
+  ElementOpen := WizardIsComponentSelected('element') and IsOpen('Element.exe');
 {chr(10).join(first)}
 {chr(10).join(installs)}
 {chr(10).join(after)}
   if WizardIsComponentSelected('mailcraft') then
     SetUpMailCraftProfile;
   SetUpWallpaper;
+  if DriveOpen then
+    StartAgain('DriveCraft', 'DriveCraft.exe', 'Programs\\DriveCraft\\DriveCraft.exe', '--autostart');
+  if ElementOpen then
+    StartAgain('Element', 'Element.exe', 'element-desktop\\Element.exe', '--hidden');
   WizardForm.ProgressGauge.Style := npbstNormal;
   Msg := '';
   if Failed <> '' then
